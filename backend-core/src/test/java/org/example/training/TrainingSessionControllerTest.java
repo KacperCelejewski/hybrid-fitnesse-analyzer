@@ -14,9 +14,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -53,6 +57,16 @@ class TrainingSessionControllerTest {
         return node.get("token").asText();
     }
 
+    private long createSession(String token, String body) throws Exception {
+        String response = mockMvc.perform(post("/api/sessions")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(response).get("id").asLong();
+    }
+
     @Test
     void createSessionPersistsLoadFromAnalyticsEngine() throws Exception {
         String token = registerAndGetToken("strength@loadpace.dev");
@@ -67,7 +81,132 @@ class TrainingSessionControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.loadMethod").value("S-RPE"))
                 .andExpect(jsonPath("$.loadAu").value(420.0))
+                .andExpect(jsonPath("$.sets").value(18))
+                .andExpect(jsonPath("$.exercises").isEmpty())
                 .andExpect(jsonPath("$.id").isNumber());
+    }
+
+    @Test
+    void updateClearsOptionalFieldsAndRecalculatesWithoutCreatingAnotherSession() throws Exception {
+        String token = registerAndGetToken("edit-run@loadpace.dev");
+        long id = createSession(token, """
+                {"date":"2026-06-10","type":"RUN","durationMin":30,"rpe":5,"distanceKm":6,"notes":"original"}
+                """);
+        when(analyticsClient.estimate(eq(SportType.RUN), eq(35), eq(5), any(), any(User.class)))
+                .thenReturn(new AnalyticsClient.LoadEstimate(175.0, "S-RPE"));
+
+        mockMvc.perform(patch("/api/sessions/{id}", id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"durationMin":35,"notes":null}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.durationMin").value(35))
+                .andExpect(jsonPath("$.notes").isEmpty())
+                .andExpect(jsonPath("$.loadAu").value(175.0));
+
+        mockMvc.perform(get("/api/sessions").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].distanceKm").value(6))
+                .andExpect(jsonPath("$[0].rpe").value(5));
+    }
+
+    @Test
+    void strengthDetailsRemainOrderedAndInvalidReplacementKeepsPreviousValues() throws Exception {
+        String token = registerAndGetToken("strength-details@loadpace.dev");
+        long id = createSession(token, """
+                {
+                  "date":"2026-06-10","type":"STRENGTH","durationMin":60,"rpe":7,"sets":18,
+                  "exercises":[
+                    {"name":"Push-up","sets":[{"reps":12,"weightKg":0},{"reps":8,"weightKg":5.5}]},
+                    {"name":"Row","sets":[{"reps":9,"weightKg":25}]}
+                  ]
+                }
+                """);
+        clearInvocations(analyticsClient);
+
+        mockMvc.perform(get("/api/sessions/{id}", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sets").value(3))
+                .andExpect(jsonPath("$.exercises[0].sets[0].weightKg").value(0))
+                .andExpect(jsonPath("$.exercises[0].sets[1].weightKg").value(5.5))
+                .andExpect(jsonPath("$.exercises[1].name").value("Row"));
+
+        mockMvc.perform(patch("/api/sessions/{id}", id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"exercises":[{"name":"Squat","sets":[{"reps":5,"weightKg":45}]}]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sets").value(1))
+                .andExpect(jsonPath("$.exercises[0].name").value("Squat"));
+
+        mockMvc.perform(patch("/api/sessions/{id}", id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"exercises":[{"name":"Squat","sets":[{"reps":0,"weightKg":45}]}]}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/sessions/{id}", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sets").value(1))
+                .andExpect(jsonPath("$.exercises[0].sets[0].reps").value(5));
+        verifyNoInteractions(analyticsClient);
+    }
+
+    @Test
+    void updateRejectsOtherOwnersAndServerManagedFields() throws Exception {
+        String owner = registerAndGetToken("patch-owner@loadpace.dev");
+        String other = registerAndGetToken("patch-other@loadpace.dev");
+        long id = createSession(owner, """
+                {"date":"2026-06-10","type":"RUN","durationMin":30,"rpe":5}
+                """);
+
+        mockMvc.perform(patch("/api/sessions/{id}", id)
+                        .header("Authorization", "Bearer " + other)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"notes":"foreign change"}
+                                """))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/api/sessions/{id}", id)
+                        .header("Authorization", "Bearer " + owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"source":"GARMIN_CONNECT","loadAu":0}
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void updateKeepsSessionWhenAnalyticsIsUnavailable() throws Exception {
+        String token = registerAndGetToken("patch-analytics@loadpace.dev");
+        long id = createSession(token, """
+                {"date":"2026-06-10","type":"RUN","durationMin":30,"rpe":5}
+                """);
+        when(analyticsClient.estimate(eq(SportType.RUN), eq(35), eq(5), any(), any(User.class)))
+                .thenThrow(new AnalyticsClient.AnalyticsUnavailableException());
+
+        mockMvc.perform(patch("/api/sessions/{id}", id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"durationMin":35,"notes":"must not be written"}
+                                """))
+                .andExpect(status().isServiceUnavailable());
+
+        mockMvc.perform(get("/api/sessions/{id}", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.durationMin").value(30))
+                .andExpect(jsonPath("$.notes").isEmpty());
     }
 
     @Test

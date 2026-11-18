@@ -38,6 +38,8 @@ export function formatMonth(date) {
 export function sessionMeta(s) {
   const parts = [`${s.durationMin} min`]
   if (s.distanceKm) parts.push(`${s.distanceKm} km`)
+  const exerciseCount = s.exercises?.length
+  if (exerciseCount) parts.push(`${exerciseCount} ${exerciseCount === 1 ? 'exercise' : 'exercises'}`)
   if (s.sets) parts.push(`${s.sets} sets`)
   if (s.avgHr) parts.push(`${s.avgHr} bpm`)
   return parts.join(' · ')

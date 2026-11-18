@@ -1,9 +1,11 @@
 package org.example.training.dto;
 
 import org.example.training.SportType;
+import org.example.training.StrengthExercise;
 import org.example.training.TrainingSession;
 
 import java.time.LocalDate;
+import java.util.List;
 
 public record SessionResponse(
         Long id,
@@ -16,7 +18,8 @@ public record SessionResponse(
         Integer sets,
         String notes,
         Double loadAu,
-        String loadMethod
+        String loadMethod,
+        List<StrengthExercise> exercises
 ) {
     public static SessionResponse from(TrainingSession s) {
         return new SessionResponse(
@@ -30,6 +33,7 @@ public record SessionResponse(
                 s.getSets(),
                 s.getNotes(),
                 s.getLoadAu(),
-                s.getLoadMethod());
+                s.getLoadMethod(),
+                s.getExercises());
     }
 }

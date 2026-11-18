@@ -4,13 +4,27 @@ import { addDays, isoDay, loadStatus } from '../lib/load'
 import { getProfile } from '../api/profile'
 import { useSessions } from '../sessions/SessionsContext'
 import Decision from '../components/Decision'
+import StrengthExercises from '../components/StrengthExercises'
 
 const SPORT_ORDER = ['RUN', 'CYCLE', 'STRENGTH']
 
+function exerciseDraft(session) {
+  return (session?.exercises || []).map((exercise, exerciseIndex) => ({
+    key: `exercise-${exerciseIndex}`,
+    name: exercise.name,
+    sets: exercise.sets.map((set, setIndex) => ({
+      key: `set-${setIndex}`,
+      reps: String(set.reps),
+      weightKg: String(set.weightKg),
+    })),
+  }))
+}
+
 export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editing = false }) {
-  const { sessions, error: historyError, addSession, removeSession } = useSessions()
+  const { sessions, error: historyError, addSession, updateSession } = useSessions()
   const uid = useId()
   const headingRef = useRef(null)
+  const addExerciseRef = useRef(null)
   const [type, setType] = useState(() => prefill?.type || sessions[0]?.type || 'RUN')
   const [date, setDate] = useState(() => (editing && prefill?.date ? prefill.date : isoDay(new Date())))
   const [duration, setDuration] = useState(() => (prefill?.durationMin ? String(prefill.durationMin) : ''))
@@ -18,15 +32,15 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
   const [distance, setDistance] = useState(() => (prefill?.distanceKm ? String(prefill.distanceKm) : ''))
   const [avgHr, setAvgHr] = useState(() => (prefill?.avgHr ? String(prefill.avgHr) : ''))
   const [sets, setSets] = useState(() => (prefill?.sets ? String(prefill.sets) : ''))
+  const [exercises, setExercises] = useState(() => exerciseDraft(prefill))
   const [notes, setNotes] = useState(() => (editing && prefill?.notes ? prefill.notes : ''))
   const [hasHrSettings, setHasHrSettings] = useState(null)
   const [error, setError] = useState(null)
   const [saved, setSaved] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [leftoverId, setLeftoverId] = useState(null)
-  const [removingLeftover, setRemovingLeftover] = useState(false)
 
   const isEndurance = type === 'RUN' || type === 'CYCLE'
+  const isLegacyStrength = editing && prefill?.type === 'STRENGTH' && !prefill.exercises?.length
   const id = (name) => `${uid}-${name}`
 
   useEffect(() => {
@@ -45,34 +59,49 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
 
   async function handleSubmit(event) {
     event.preventDefault()
+    if (type === 'STRENGTH' && !isLegacyStrength && !exercises.length) {
+      setError('Add at least one exercise with a set.')
+      addExerciseRef.current?.focus()
+      return
+    }
+
     setError(null)
     setSaving(true)
     try {
-      const created = await addSession({
+      const payload = {
         date,
         type,
         durationMin: Number(duration),
         rpe,
-        avgHr: isEndurance && avgHr ? Number(avgHr) : undefined,
-        distanceKm: isEndurance && distance ? Number(distance) : undefined,
-        sets: type === 'STRENGTH' && sets ? Number(sets) : undefined,
-        notes: notes.trim() || undefined,
-      })
-      // The API has no update endpoint, so an edit saves the new version and then removes the old one.
-      if (editing && prefill?.id) {
-        try {
-          await removeSession(prefill.id)
-        } catch {
-          setLeftoverId(prefill.id)
-          setError('The new version was saved, but the old entry is still there.')
-        }
+        avgHr: isEndurance ? (avgHr ? Number(avgHr) : null) : undefined,
+        distanceKm: isEndurance ? (distance ? Number(distance) : null) : undefined,
+        sets: type === 'STRENGTH' && isLegacyStrength && !exercises.length
+          ? (sets ? Number(sets) : null)
+          : undefined,
+        exercises: type === 'STRENGTH' && exercises.length ? exercises.map((exercise) => ({
+          name: exercise.name.trim(),
+          sets: exercise.sets.map((set) => ({ reps: Number(set.reps), weightKg: Number(set.weightKg) })),
+        })) : undefined,
+        notes: notes.trim() || null,
       }
-      setSaved(created)
+      setSaved(editing ? await updateSession(prefill.id, payload) : await addSession(payload))
     } catch (err) {
       setError(err.message)
     } finally {
       setSaving(false)
     }
+  }
+
+  function changeSport(nextType) {
+    if ((type === 'STRENGTH') !== (nextType === 'STRENGTH')) {
+      const hasDetails = type === 'STRENGTH' ? exercises.length || sets : distance || avgHr
+      if (hasDetails && !window.confirm('Changing sport will clear the details for the previous sport. Continue?')) return
+      setExercises([])
+      setSets('')
+      setDistance('')
+      setAvgHr('')
+    }
+    setType(nextType)
   }
 
   // Sport and date stay put so a second session in a row is quick to log.
@@ -83,23 +112,11 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
     setDistance('')
     setAvgHr('')
     setSets('')
+    setExercises([])
     setNotes('')
   }
 
   const last = sessions[0]
-
-  async function removeLeftover() {
-    setRemovingLeftover(true)
-    try {
-      await removeSession(leftoverId)
-      setLeftoverId(null)
-      setError(null)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setRemovingLeftover(false)
-    }
-  }
 
   function applyLast() {
     setType(last.type)
@@ -108,6 +125,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
     setDistance(last.distanceKm ? String(last.distanceKm) : '')
     setAvgHr(last.avgHr ? String(last.avgHr) : '')
     setSets(last.sets ? String(last.sets) : '')
+    setExercises(exerciseDraft(last))
   }
 
   if (saved) {
@@ -120,16 +138,6 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
             <span className="num">+{Math.round(saved.loadAu)} AU</span> from this {SPORT_META[saved.type].label.toLowerCase()}, scored {methodLabel(saved.loadMethod).toLowerCase()}
           </p>
         </header>
-        {error && (
-          <div className="state-note error" role="alert">
-            <span>{error}</span>
-            {leftoverId && (
-              <button type="button" className="btn-secondary" onClick={removeLeftover} disabled={removingLeftover}>
-                {removingLeftover ? 'Deleting…' : 'Delete old entry'}
-              </button>
-            )}
-          </div>
-        )}
         {historyError ? (
           <p className="state-note error" role="alert">
             Your history couldn’t be loaded, so tomorrow’s recommendation isn’t available right now.
@@ -150,7 +158,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
       <header className="page-header">
         <h1>{editing ? 'Edit workout' : 'Log workout'}</h1>
         <p className="page-sub">
-          {editing ? 'Change what you need and save.' : 'Sport, time and effort are enough. Add detail if you have it.'}
+          {editing ? 'Change what you need and save.' : 'Record the time and effort of your workout.'}
         </p>
       </header>
 
@@ -171,7 +179,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
               const { Icon, label } = SPORT_META[t]
               return (
                 <label key={t} className="segment">
-                  <input type="radio" name={id('sport')} value={t} checked={type === t} onChange={() => setType(t)} />
+                  <input type="radio" name={id('sport')} value={t} checked={type === t} onChange={() => changeSport(t)} />
                   <span><Icon size={18} aria-hidden="true" />{label}</span>
                 </label>
               )
@@ -231,8 +239,12 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
           </div>
         </fieldset>
 
+        {type === 'STRENGTH' && (
+          <StrengthExercises id={id} exercises={exercises} onChange={setExercises} addButtonRef={addExerciseRef} />
+        )}
+
         <details className="more">
-          <summary>{isEndurance ? 'More details: distance, heart rate, notes' : 'More details: sets, notes'}</summary>
+          <summary>{isEndurance ? 'More details: distance, heart rate, notes' : 'More details'}</summary>
           <div className="field-row">
             {isEndurance && (
               <>
@@ -272,7 +284,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
                 </div>
               </>
             )}
-            {type === 'STRENGTH' && (
+            {type === 'STRENGTH' && isLegacyStrength && !exercises.length && (
               <div className="field">
                 <label htmlFor={id('sets')}>Total sets</label>
                 <input

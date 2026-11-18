@@ -1,5 +1,9 @@
 package org.example.training;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.validation.Validator;
 import org.example.analytics.AnalyticsClient;
 import org.example.training.dto.CreateSessionRequest;
 import org.example.training.dto.SessionResponse;
@@ -9,45 +13,142 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class TrainingSessionService {
 
+    private static final Set<String> EDITABLE_FIELDS = Set.of(
+            "date", "type", "durationMin", "rpe", "avgHr", "distanceKm", "sets", "notes", "exercises");
+
     private final TrainingSessionRepository sessionRepository;
     private final UserRepository userRepository;
     private final AnalyticsClient analyticsClient;
+    private final ObjectMapper objectMapper;
+    private final Validator validator;
 
     public TrainingSessionService(TrainingSessionRepository sessionRepository,
                                   UserRepository userRepository,
-                                  AnalyticsClient analyticsClient) {
+                                  AnalyticsClient analyticsClient,
+                                  ObjectMapper objectMapper,
+                                  Validator validator) {
         this.sessionRepository = sessionRepository;
         this.userRepository = userRepository;
         this.analyticsClient = analyticsClient;
+        this.objectMapper = objectMapper;
+        this.validator = validator;
     }
 
     @Transactional
     public SessionResponse create(String email, CreateSessionRequest request) {
         User user = requireUser(email);
+        validateSessionDetails(request);
 
         AnalyticsClient.LoadEstimate load = analyticsClient.estimate(
                 request.type(), request.durationMin(), request.rpe(), request.avgHr(), user);
 
         TrainingSession session = new TrainingSession();
         session.setUser(user);
+        applyDetails(session, request);
+        session.setLoadAu(load.loadAu());
+        session.setLoadMethod(load.method());
+
+        return SessionResponse.from(sessionRepository.save(session));
+    }
+
+    @Transactional
+    public SessionResponse update(String email, Long id, ObjectNode changes) {
+        User user = requireUser(email);
+        TrainingSession session = sessionRepository.findOwnedSessionForUpdate(id, user)
+                .orElseThrow(SessionNotFoundException::new);
+        CreateSessionRequest request = mergeChanges(session, changes);
+        validateSessionDetails(request);
+
+        if (session.getType() != request.type()
+                || !Objects.equals(session.getDurationMin(), request.durationMin())
+                || !Objects.equals(session.getRpe(), request.rpe())
+                || !Objects.equals(session.getAvgHr(), request.avgHr())) {
+            AnalyticsClient.LoadEstimate load = analyticsClient.estimate(
+                    request.type(), request.durationMin(), request.rpe(), request.avgHr(), user);
+            session.setLoadAu(load.loadAu());
+            session.setLoadMethod(load.method());
+        }
+
+        applyDetails(session, request);
+        return SessionResponse.from(session);
+    }
+
+    private CreateSessionRequest mergeChanges(TrainingSession session, ObjectNode changes) {
+        changes.fieldNames().forEachRemaining(field -> {
+            if (!EDITABLE_FIELDS.contains(field)) {
+                throw new IllegalArgumentException("Unsupported session update field");
+            }
+        });
+
+        ObjectNode merged = objectMapper.valueToTree(new CreateSessionRequest(
+                session.getDate(), session.getType(), session.getDurationMin(), session.getRpe(),
+                session.getAvgHr(), session.getDistanceKm(), session.getSets(), session.getNotes(),
+                session.getExercises()));
+        if (changes.hasNonNull("type") && !session.getType().name().equals(changes.get("type").asText())) {
+            if (session.getType() == SportType.STRENGTH) {
+                merged.remove(List.of("sets", "exercises"));
+            } else if ("STRENGTH".equals(changes.get("type").asText())) {
+                merged.remove(List.of("avgHr", "distanceKm"));
+            }
+        }
+        if (changes.has("exercises") && !changes.has("sets")) {
+            merged.remove("sets");
+        }
+        merged.setAll(changes);
+
+        CreateSessionRequest request;
+        try {
+            request = objectMapper.readerFor(CreateSessionRequest.class)
+                    .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+                    .readValue(merged.traverse(objectMapper));
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("Invalid session update fields", ex);
+        }
+
+        String errors = validator.validate(request).stream()
+                .map(violation -> violation.getPropertyPath() + ": " + violation.getMessage())
+                .sorted()
+                .collect(Collectors.joining("; "));
+        if (!errors.isEmpty()) {
+            throw new IllegalArgumentException(errors);
+        }
+        return request;
+    }
+
+    private void validateSessionDetails(CreateSessionRequest request) {
+        if (request.distanceKm() != null && !Double.isFinite(request.distanceKm())) {
+            throw new IllegalArgumentException("Distance must be finite");
+        }
+        if (request.type() != SportType.STRENGTH && request.exercises() != null && !request.exercises().isEmpty()) {
+            throw new IllegalArgumentException("Exercises can only be saved with strength training");
+        }
+    }
+
+    private void applyDetails(TrainingSession session, CreateSessionRequest request) {
         session.setDate(request.date());
         session.setType(request.type());
         session.setDurationMin(request.durationMin());
         session.setRpe(request.rpe());
         session.setAvgHr(request.avgHr());
         session.setDistanceKm(request.distanceKm());
-        session.setSets(request.sets());
+        List<StrengthExercise> exercises = request.exercises();
+        session.setExercises(exercises == null || exercises.isEmpty() ? null : exercises);
+        Integer sets = request.sets();
+        if (exercises != null && !exercises.isEmpty()) {
+            sets = exercises.stream().mapToInt(exercise -> exercise.sets().size()).sum();
+        }
+        session.setSets(sets);
         session.setNotes(request.notes());
-        session.setLoadAu(load.loadAu());
-        session.setLoadMethod(load.method());
-
-
-        return SessionResponse.from(sessionRepository.save(session));
     }
 
     @Transactional(readOnly = true)

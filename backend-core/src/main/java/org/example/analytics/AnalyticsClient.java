@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.example.training.SportType;
 import org.example.user.User;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
@@ -19,7 +21,10 @@ public class AnalyticsClient {
     private final RestClient restClient;
 
     public AnalyticsClient(@Value("${loadpace.analytics.base-url}") String baseUrl) {
-        this.restClient = RestClient.builder().baseUrl(baseUrl).build();
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(2_000);
+        requestFactory.setReadTimeout(5_000);
+        this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
     }
 
     public record LoadEstimate(double loadAu, String method) {
@@ -50,7 +55,7 @@ public class AnalyticsClient {
         } catch (HttpClientErrorException.UnprocessableEntity ex) {
             // The engine could not estimate the load with the inputs provided.
             throw new IllegalArgumentException(extractDetail(ex));
-        } catch (ResourceAccessException ex) {
+        } catch (HttpServerErrorException | ResourceAccessException ex) {
             throw new AnalyticsUnavailableException();
         }
     }

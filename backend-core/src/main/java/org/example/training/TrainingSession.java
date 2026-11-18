@@ -12,9 +12,12 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import org.example.user.User;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * A single training session logged by a user, together with the training load
@@ -55,6 +58,10 @@ public class TrainingSession {
 
     @Column(name = "sets")
     private Integer sets;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "exercises")
+    private List<StrengthExercise> exercises;
 
     @Column(name = "notes", length = 1000)
     private String notes;
@@ -144,6 +151,14 @@ public class TrainingSession {
 
     public void setSets(Integer sets) {
         this.sets = sets;
+    }
+
+    public List<StrengthExercise> getExercises() {
+        return exercises == null ? List.of() : exercises;
+    }
+
+    public void setExercises(List<StrengthExercise> exercises) {
+        this.exercises = exercises;
     }
 
     public String getNotes() {
