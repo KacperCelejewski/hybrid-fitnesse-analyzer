@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { createSession as apiCreate, listSessions } from '../api/sessions'
+import { createSession as apiCreate, deleteSession as apiDelete, listSessions } from '../api/sessions'
 import { useAuth } from '../auth/AuthContext'
 
 const SessionsContext = createContext(null)
@@ -53,7 +53,12 @@ export function SessionsProvider({ children }) {
     return created
   }, [])
 
-  const value = { sessions, loading, error, refresh, addSession }
+  const removeSession = useCallback(async (id) => {
+    await apiDelete(id)
+    setSessions((prev) => prev.filter((s) => s.id !== id))
+  }, [])
+
+  const value = { sessions, loading, error, refresh, addSession, removeSession }
   return <SessionsContext.Provider value={value}>{children}</SessionsContext.Provider>
 }
 
