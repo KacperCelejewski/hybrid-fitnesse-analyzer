@@ -41,7 +41,13 @@ function AppShell() {
         onEdit={(session) => openLog(session, { edit: true })}
       />
     ),
-    calendar: <Calendar onRepeat={(session) => openLog(session)} onEdit={(session) => openLog(session, { edit: true })} />,
+    calendar: (
+      <Calendar
+        onRepeat={(session) => openLog(session)}
+        onEdit={(session) => openLog(session, { edit: true })}
+        onOpenProfile={() => navigate('profile')}
+      />
+    ),
     log: <LogWorkout key={logKey} prefill={prefill} editing={editing} onOpenToday={() => navigate('today')} onOpenProfile={() => navigate('profile')} />,
     trends: <Trends />,
     profile: <Profile />,

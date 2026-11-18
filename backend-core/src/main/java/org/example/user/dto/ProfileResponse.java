@@ -1,5 +1,7 @@
 package org.example.user.dto;
 
+import org.example.user.TrainingGoal;
+import org.example.user.TrainingLevel;
 import org.example.user.User;
 
 public record ProfileResponse(
@@ -9,7 +11,9 @@ public record ProfileResponse(
         Integer age,
         Double weightKg,
         Integer restingHr,
-        Integer maxHr
+        Integer maxHr,
+        TrainingGoal trainingGoal,
+        TrainingLevel trainingLevel
 ) {
     public static ProfileResponse from(User user) {
         return new ProfileResponse(
@@ -19,6 +23,8 @@ public record ProfileResponse(
                 user.getAge(),
                 user.getWeightKg(),
                 user.getRestingHr(),
-                user.getMaxHr());
+                user.getMaxHr(),
+                user.getTrainingGoal(),
+                user.getTrainingLevel());
     }
 }

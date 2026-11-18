@@ -856,6 +856,7 @@ button:disabled {
 }
 
 .field input,
+.field select,
 .field textarea {
   width: 100%;
   min-height: 44px;
@@ -867,6 +868,76 @@ button:disabled {
 
 .field textarea {
   resize: vertical;
+}
+
+.plan-generator,
+.plan-day-editor {
+  display: grid;
+  gap: 16px;
+  margin: 12px 0;
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.plan-availability {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+}
+
+.plan-availability label {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-days {
+  display: grid;
+  padding: 0;
+  margin: 12px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.plan-days li {
+  border-bottom: 1px solid var(--line);
+}
+
+.plan-day {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(100px, 2fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 54px;
+  padding: 8px 0;
+}
+
+.plan-day p {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: 0.875rem;
+}
+
+.plan-generator .btn-group,
+.plan-day-editor .btn-group {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .weekly-plan .section-head {
+    flex-wrap: wrap;
+  }
+
+  .plan-day {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .plan-day time {
+    grid-column: 1 / -1;
+  }
 }
 
 .field input::placeholder,

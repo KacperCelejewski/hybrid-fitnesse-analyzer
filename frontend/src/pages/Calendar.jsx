@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import SessionRow from '../components/SessionRow'
 import SessionsGate from '../components/SessionsGate'
+import WeeklyPlan from '../components/WeeklyPlan'
 import { useSessions } from '../sessions/SessionsContext'
 import { SPORT_META, formatDay, formatMonth, formatRange, formatSrpe, missingRpeText } from '../lib/format'
 import { addDays, isoDay, loadSummary, parseDay, weekStart } from '../lib/load'
@@ -53,7 +54,7 @@ function DayCell({ cell, list, selected, today, onSelect }) {
   )
 }
 
-export default function Calendar({ onRepeat, onEdit }) {
+export default function Calendar({ onRepeat, onEdit, onOpenProfile }) {
   const { sessions, removeSession } = useSessions()
   const [month, setMonth] = useState(() => {
     const now = new Date()
@@ -113,6 +114,8 @@ export default function Calendar({ onRepeat, onEdit }) {
           </button>
         </div>
       </header>
+
+      <WeeklyPlan onOpenProfile={onOpenProfile} />
 
       <SessionsGate>
         <div className="cal-layout">

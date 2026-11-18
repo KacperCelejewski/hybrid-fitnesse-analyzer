@@ -4,6 +4,14 @@ const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
 
 const TOKEN_KEY = 'loadpace.token'
 
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
 export function getStoredToken() {
   return localStorage.getItem(TOKEN_KEY)
 }
@@ -52,7 +60,7 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
 
   if (!response.ok) {
     const message = data?.detail || data?.message || `Request failed (${response.status})`
-    throw new Error(message)
+    throw new ApiError(message, response.status)
   }
 
   return data

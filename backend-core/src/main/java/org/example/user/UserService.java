@@ -45,6 +45,12 @@ public class UserService {
         if (request.maxHr() != null) {
             user.setMaxHr(request.maxHr());
         }
+        if (request.trainingGoal() != null) {
+            user.setTrainingGoal(request.trainingGoal());
+        }
+        if (request.trainingLevel() != null) {
+            user.setTrainingLevel(request.trainingLevel());
+        }
 
         return ProfileResponse.from(userRepository.save(user));
     }
