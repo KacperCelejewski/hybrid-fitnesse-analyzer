@@ -5,6 +5,10 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/loadpace}
     username: ${DB_USERNAME:loadpace}
     password: ${DB_PASSWORD:loadpace}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:session-load-schema.sql
   jpa:
     hibernate:
       ddl-auto: update

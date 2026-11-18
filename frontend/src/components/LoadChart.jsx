@@ -1,14 +1,10 @@
 import { useState } from 'react'
 import { SPORTS } from '../lib/load'
-import { SPORT_META } from '../lib/format'
+import { SPORT_META, formatSrpe, missingRpeText } from '../lib/format'
 
-// Stacked columns, one per period. `columns` is
-// [{ key, label, title, total, byType, current, partial }].
-// `reference` is the load of a normal period (drawn as a line); each column is a button
-// so the exact numbers are reachable by keyboard and touch.
-export default function LoadChart({ columns, caption, unitLabel, reference = null, referenceLabel = 'Normal' }) {
+export default function LoadChart({ columns, caption, unitLabel, reference = null, referenceLabel = 'Average' }) {
   const [picked, setPicked] = useState(null)
-  const max = Math.max(1, reference || 0, ...columns.map((c) => c.total))
+  const max = Math.max(1, reference ?? 0, ...columns.map((c) => c.total ?? 0))
   const fallback = Math.max(0, columns.findIndex((c) => c.current))
   const index = picked !== null && picked < columns.length ? picked : fallback
   const active = columns[index]
@@ -21,31 +17,25 @@ export default function LoadChart({ columns, caption, unitLabel, reference = nul
       <div className="chart-plot" role="group" aria-label={caption}>
         <span className="chart-max num" aria-hidden="true">{Math.round(max)}</span>
         {reference > 0 && (
-          <>
-            <span
-              className="chart-band"
-              style={{ bottom: `${((reference * 0.8) / max) * 100}%`, height: `${((reference * 0.5) / max) * 100}%` }}
-              aria-hidden="true"
-            />
-            <span className="chart-ref" style={{ bottom: `${(reference / max) * 100}%` }} aria-hidden="true" />
-          </>
+          <span className="chart-ref" style={{ bottom: `${(reference / max) * 100}%` }} aria-hidden="true" />
         )}
         {columns.map((c, i) => (
           <button
             key={c.key}
             type="button"
-            className={`chart-col ${c.current ? 'current' : ''} ${c.partial ? 'partial' : ''} ${i === index ? 'picked' : ''}`}
+            className={`chart-col ${c.current ? 'current' : ''} ${c.missingCount ? 'partial' : ''} ${i === index ? 'picked' : ''}`}
             aria-pressed={i === index}
-            aria-label={`${c.title}${c.partial ? ' (in progress)' : ''}: ${Math.round(c.total)} AU`}
+            aria-label={`${c.title}: ${formatSrpe(c.total)}${c.missingCount ? `, ${missingRpeText(c.missingCount)}` : ''}`}
             onClick={() => setPicked(i)}
           >
-            <span className="chart-stack" style={{ height: `${(c.total / max) * 100}%` }}>
+            <span className="chart-stack" style={{ height: `${((c.total ?? 0) / max) * 100}%` }}>
               {SPORTS.map((t) =>
                 c.byType[t] > 0 ? (
                   <span key={t} className={`seg sport-${SPORT_META[t].cls}`} style={{ flexGrow: c.byType[t] }} />
                 ) : null,
               )}
             </span>
+            {c.missingCount > 0 && <span className="chart-missing" aria-hidden="true">*</span>}
           </button>
         ))}
       </div>
@@ -57,8 +47,9 @@ export default function LoadChart({ columns, caption, unitLabel, reference = nul
         ))}
       </div>
       <p className="chart-readout" aria-live="polite">
-        <strong>{active.title}{active.partial ? ' (in progress)' : ''}</strong>
-        <span className="num">{Math.round(active.total)} AU</span>
+        <strong>{active.title}</strong>
+        <span className="num">{formatSrpe(active.total)}{active.total !== null && active.missingCount > 0 ? ' (partial)' : ''}</span>
+        {active.missingCount > 0 && <span>{missingRpeText(active.missingCount)}</span>}
         {SPORTS.filter((t) => active.byType[t] > 0).map((t) => (
           <span key={t} className="readout-sport num">
             <span className={`legend-swatch sport-${SPORT_META[t].cls}`} aria-hidden="true" />
@@ -76,9 +67,10 @@ export default function LoadChart({ columns, caption, unitLabel, reference = nul
         {reference > 0 && (
           <span className="legend-item">
             <span className="legend-line" aria-hidden="true" />
-            {referenceLabel} <span className="num">{Math.round(reference)} AU</span>, shaded = usual range
+            {referenceLabel} <span className="num">{formatSrpe(reference)}</span>
           </span>
         )}
+        {columns.some((c) => c.missingCount > 0) && <span className="legend-item">* Missing effort ratings</span>}
         <span className="legend-unit">{unitLabel}</span>
       </figcaption>
     </figure>

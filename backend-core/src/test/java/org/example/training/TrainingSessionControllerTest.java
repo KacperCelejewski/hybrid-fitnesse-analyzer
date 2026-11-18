@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -35,13 +36,16 @@ class TrainingSessionControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @MockitoBean
     private AnalyticsClient analyticsClient;
 
     @BeforeEach
     void stubAnalytics() {
         when(analyticsClient.estimate(any(), any(), any(), any(), any(User.class)))
-                .thenReturn(new AnalyticsClient.LoadEstimate(420.0, "S-RPE"));
+                .thenReturn(new AnalyticsClient.LoadMetrics(420.0, null));
     }
 
     private String registerAndGetToken(String email) throws Exception {
@@ -81,6 +85,8 @@ class TrainingSessionControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.loadMethod").value("S-RPE"))
                 .andExpect(jsonPath("$.loadAu").value(420.0))
+                .andExpect(jsonPath("$.srpeAu").value(420.0))
+                .andExpect(jsonPath("$.trimpAu").isEmpty())
                 .andExpect(jsonPath("$.sets").value(18))
                 .andExpect(jsonPath("$.exercises").isEmpty())
                 .andExpect(jsonPath("$.id").isNumber());
@@ -93,7 +99,7 @@ class TrainingSessionControllerTest {
                 {"date":"2026-06-10","type":"RUN","durationMin":30,"rpe":5,"distanceKm":6,"notes":"original"}
                 """);
         when(analyticsClient.estimate(eq(SportType.RUN), eq(35), eq(5), any(), any(User.class)))
-                .thenReturn(new AnalyticsClient.LoadEstimate(175.0, "S-RPE"));
+                .thenReturn(new AnalyticsClient.LoadMetrics(175.0, null));
 
         mockMvc.perform(patch("/api/sessions/{id}", id)
                         .header("Authorization", "Bearer " + token)
@@ -266,18 +272,61 @@ class TrainingSessionControllerTest {
     }
 
     @Test
-    void unestimatableInputsAreBadRequest() throws Exception {
-        // The analytics engine rejects inputs it cannot score; the backend maps that to 400.
+    void sessionCanBeSavedWithoutMetricsAndUpdatedWhenRpeBecomesAvailable() throws Exception {
         when(analyticsClient.estimate(any(), any(), any(), any(), any(User.class)))
-                .thenThrow(new IllegalArgumentException("Provide RPE or heart-rate data"));
+                .thenReturn(new AnalyticsClient.LoadMetrics(null, null));
 
         String token = registerAndGetToken("noload@loadpace.dev");
-        mockMvc.perform(post("/api/sessions")
+        long id = createSession(token, """
+                {"date":"2026-06-10","type":"RUN","durationMin":40}
+                """);
+        mockMvc.perform(get("/api/sessions/{id}", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.srpeAu").isEmpty())
+                .andExpect(jsonPath("$.trimpAu").isEmpty())
+                .andExpect(jsonPath("$.loadAu").isEmpty())
+                .andExpect(jsonPath("$.loadMethod").isEmpty());
+
+        when(analyticsClient.estimate(eq(SportType.RUN), eq(40), eq(6), any(), any(User.class)))
+                .thenReturn(new AnalyticsClient.LoadMetrics(240.0, null));
+        mockMvc.perform(patch("/api/sessions/{id}", id)
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"date":"2026-06-10","type":"RUN","durationMin":40}
-                                """))
-                .andExpect(status().isBadRequest());
+                        .content("{\"rpe\":6}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.srpeAu").value(240.0));
+    }
+
+    @Test
+    void olderTrimpSessionPreservesStoredResultAndDerivesSrpeUntilRecalculated() throws Exception {
+        String email = "historical@loadpace.dev";
+        String token = registerAndGetToken(email);
+        long id = createSession(token, """
+                {"date":"2026-06-10","type":"RUN","durationMin":60,"rpe":5,"avgHr":150}
+                """);
+        jdbcTemplate.update("""
+                UPDATE training_sessions SET load_au = 100.4, load_method = 'TRIMP',
+                    srpe_au = NULL, trimp_au = NULL WHERE id = ?
+                """, id);
+        clearInvocations(analyticsClient);
+
+        mockMvc.perform(get("/api/sessions").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].srpeAu").value(300.0))
+                .andExpect(jsonPath("$[0].trimpAu").value(100.4))
+                .andExpect(jsonPath("$[0].loadAu").value(100.4));
+        verifyNoInteractions(analyticsClient);
+
+        when(analyticsClient.estimate(eq(SportType.RUN), eq(60), eq(5), any(), any(User.class)))
+                .thenReturn(new AnalyticsClient.LoadMetrics(300.0, null));
+        mockMvc.perform(patch("/api/sessions/{id}", id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"avgHr\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.srpeAu").value(300.0))
+                .andExpect(jsonPath("$.trimpAu").isEmpty())
+                .andExpect(jsonPath("$.loadMethod").value("S-RPE"));
     }
 }

@@ -1,15 +1,14 @@
 package org.example.analytics;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.example.training.SportType;
 import org.example.user.User;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.HttpServerErrorException;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 /**
  * Client for the analytics engine (Python/FastAPI), which owns the training-load
@@ -27,7 +26,10 @@ public class AnalyticsClient {
         this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
     }
 
-    public record LoadEstimate(double loadAu, String method) {
+    public record LoadMetrics(
+            @JsonProperty(required = true) Double srpeAu,
+            @JsonProperty(required = true) Double trimpAu
+    ) {
     }
 
     private record LoadRequest(
@@ -39,38 +41,24 @@ public class AnalyticsClient {
             Integer maxHr) {
     }
 
-    public LoadEstimate estimate(SportType type, Integer durationMin, Integer rpe, Integer avgHr, User user) {
+    public LoadMetrics estimate(SportType type, Integer durationMin, Integer rpe, Integer avgHr, User user) {
         LoadRequest body = new LoadRequest(
                 type.name(), durationMin, rpe, avgHr, user.getRestingHr(), user.getMaxHr());
         try {
-            JsonNode response = restClient.post()
-                    .uri("/calculate")
+            LoadMetrics response = restClient.post()
+                    .uri("/calculate-metrics")
                     .body(body)
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(LoadMetrics.class);
             if (response == null) {
                 throw new AnalyticsUnavailableException();
             }
-            return new LoadEstimate(response.get("loadAu").asDouble(), response.get("method").asText());
+            return response;
         } catch (HttpClientErrorException.UnprocessableEntity ex) {
-            // The engine could not estimate the load with the inputs provided.
-            throw new IllegalArgumentException(extractDetail(ex));
-        } catch (HttpServerErrorException | ResourceAccessException ex) {
+            throw new IllegalArgumentException("Invalid training-load inputs");
+        } catch (RestClientException ex) {
             throw new AnalyticsUnavailableException();
         }
-    }
-
-    private String extractDetail(HttpClientErrorException ex) {
-        try {
-            JsonNode body = ex.getResponseBodyAs(JsonNode.class);
-            if (body != null && body.hasNonNull("detail")) {
-                JsonNode detail = body.get("detail");
-                return detail.isTextual() ? detail.asText() : detail.toString();
-            }
-        } catch (Exception ignored) {
-            // fall through to default message
-        }
-        return "Could not estimate training load for the given inputs";
     }
 
     public static class AnalyticsUnavailableException extends RuntimeException {

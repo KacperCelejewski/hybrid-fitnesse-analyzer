@@ -48,14 +48,13 @@ public class TrainingSessionService {
         User user = requireUser(email);
         validateSessionDetails(request);
 
-        AnalyticsClient.LoadEstimate load = analyticsClient.estimate(
+        AnalyticsClient.LoadMetrics load = analyticsClient.estimate(
                 request.type(), request.durationMin(), request.rpe(), request.avgHr(), user);
 
         TrainingSession session = new TrainingSession();
         session.setUser(user);
         applyDetails(session, request);
-        session.setLoadAu(load.loadAu());
-        session.setLoadMethod(load.method());
+        session.setLoadMetrics(load.srpeAu(), load.trimpAu());
 
         return SessionResponse.from(sessionRepository.save(session));
     }
@@ -72,10 +71,9 @@ public class TrainingSessionService {
                 || !Objects.equals(session.getDurationMin(), request.durationMin())
                 || !Objects.equals(session.getRpe(), request.rpe())
                 || !Objects.equals(session.getAvgHr(), request.avgHr())) {
-            AnalyticsClient.LoadEstimate load = analyticsClient.estimate(
+            AnalyticsClient.LoadMetrics load = analyticsClient.estimate(
                     request.type(), request.durationMin(), request.rpe(), request.avgHr(), user);
-            session.setLoadAu(load.loadAu());
-            session.setLoadMethod(load.method());
+            session.setLoadMetrics(load.srpeAu(), load.trimpAu());
         }
 
         applyDetails(session, request);

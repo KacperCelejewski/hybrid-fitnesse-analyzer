@@ -66,12 +66,17 @@ public class TrainingSession {
     @Column(name = "notes", length = 1000)
     private String notes;
 
-    /** Estimated training load in arbitrary units. */
-    @Column(name = "load_au", nullable = false)
+    @Column(name = "load_au")
     private Double loadAu;
 
-    @Column(name = "load_method", nullable = false, length = 20)
+    @Column(name = "load_method", length = 20)
     private String loadMethod;
+
+    @Column(name = "srpe_au")
+    private Double srpeAu;
+
+    @Column(name = "trimp_au")
+    private Double trimpAu;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -173,16 +178,27 @@ public class TrainingSession {
         return loadAu;
     }
 
-    public void setLoadAu(Double loadAu) {
-        this.loadAu = loadAu;
-    }
-
     public String getLoadMethod() {
         return loadMethod;
     }
 
-    public void setLoadMethod(String loadMethod) {
-        this.loadMethod = loadMethod;
+    public Double getSrpeAu() {
+        if (srpeAu != null) {
+            return srpeAu;
+        }
+        // Legacy rows may only have their TRIMP recorded.
+        return loadMethod != null && rpe != null ? (double) durationMin * rpe : null;
+    }
+
+    public Double getTrimpAu() {
+        return trimpAu != null || !"TRIMP".equals(loadMethod) ? trimpAu : loadAu;
+    }
+
+    public void setLoadMetrics(Double srpeAu, Double trimpAu) {
+        this.srpeAu = srpeAu;
+        this.trimpAu = trimpAu;
+        this.loadAu = trimpAu != null ? trimpAu : srpeAu;
+        this.loadMethod = trimpAu != null ? "TRIMP" : srpeAu != null ? "S-RPE" : null;
     }
 
     public Instant getCreatedAt() {

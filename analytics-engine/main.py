@@ -3,7 +3,7 @@ from typing import Literal, Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from load_models import calculate_load
+from load_models import calculate_load, calculate_metrics
 
 app = FastAPI(title="LoadPace Analytics Engine", version="2.0.0")
 
@@ -20,6 +20,11 @@ class LoadRequest(BaseModel):
 class LoadResponse(BaseModel):
     loadAu: float
     method: str
+
+
+class MetricsResponse(BaseModel):
+    srpeAu: Optional[float]
+    trimpAu: Optional[float]
 
 
 @app.get("/health")
@@ -43,3 +48,16 @@ def calculate(request: LoadRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return LoadResponse(loadAu=result.load_au, method=result.method)
+
+
+@app.post("/calculate-metrics", response_model=MetricsResponse)
+def metrics(request: LoadRequest):
+    result = calculate_metrics(
+        request.type,
+        request.durationMin,
+        request.rpe,
+        request.avgHr,
+        request.restingHr,
+        request.maxHr,
+    )
+    return MetricsResponse(srpeAu=result.srpe_au, trimpAu=result.trimp_au)

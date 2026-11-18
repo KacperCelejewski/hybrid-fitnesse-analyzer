@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { SPORT_META, RPE_LABELS, formatDay, methodLabel } from '../lib/format'
-import { addDays, isoDay, loadStatus } from '../lib/load'
+import { SPORT_META, RPE_LABELS, formatDay, formatSrpe } from '../lib/format'
+import { addDays, isoDay, loadStatus, sessionSrpe } from '../lib/load'
 import { getProfile } from '../api/profile'
 import { useSessions } from '../sessions/SessionsContext'
 import Decision from '../components/Decision'
@@ -130,17 +130,19 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
 
   if (saved) {
     const status = loadStatus(sessions)
+    const srpe = sessionSrpe(saved)
     return (
       <div className="page narrow">
         <header className="page-header">
           <h1 ref={headingRef} tabIndex={-1} className="saved-title">{editing ? 'Changes saved' : 'Workout saved'}</h1>
           <p className="page-sub" role="status">
-            <span className="num">+{Math.round(saved.loadAu)} AU</span> from this {SPORT_META[saved.type].label.toLowerCase()}, scored {methodLabel(saved.loadMethod).toLowerCase()}
+            <span className="num">{srpe === null ? 'RPE missing' : formatSrpe(srpe)}</span>
+            {Number.isFinite(saved.trimpAu) && ` · ${saved.trimpAu} AU TRIMP`}
           </p>
         </header>
         {historyError ? (
           <p className="state-note error" role="alert">
-            Your history couldn’t be loaded, so tomorrow’s recommendation isn’t available right now.
+            Your training history couldn’t be loaded.
           </p>
         ) : (
           <Decision status={status} />
@@ -275,11 +277,11 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
                   />
                   {hasHrSettings === false ? (
                     <p className="hint">
-                      Heart rate only counts once your resting and max heart rate are set.{' '}
+                      TRIMP needs your resting and max heart rate.{' '}
                       <button type="button" className="btn-text inline" onClick={onOpenProfile}>Set them in Profile</button>
                     </p>
                   ) : (
-                    <p className="hint">With heart rate, load is scored from your heart-rate zones. Without it, from effort × time.</p>
+                    <p className="hint">Average heart rate can add a separate TRIMP score. Total load uses effort × time.</p>
                   )}
                 </div>
               </>

@@ -6,7 +6,7 @@ Two models are implemented, matching the disciplines handled by the platform:
   ``TRIMP = duration * HRr * 0.64 * e^(1.92 * HRr)`` where
   ``HRr = (avgHR - restHR) / (maxHR - restHR)`` is the fraction of
   heart-rate reserve.
-* **session-RPE** (Foster) otherwise: ``load = RPE * duration``.
+* **session-RPE** (Foster) for any sport: ``load = RPE * duration``.
 
 References:
     Banister E.W., Calvert T.W., Planning for future performance:
@@ -31,6 +31,36 @@ class LoadResult:
     method: str
 
 
+@dataclass(frozen=True)
+class LoadMetrics:
+    srpe_au: Optional[float]
+    trimp_au: Optional[float]
+
+
+def calculate_metrics(
+    sport_type: str,
+    duration_min: Optional[int],
+    rpe: Optional[int] = None,
+    avg_hr: Optional[int] = None,
+    resting_hr: Optional[int] = None,
+    max_hr: Optional[int] = None,
+    *,
+    clamp_hr: bool = False,
+) -> LoadMetrics:
+    if duration_min is None or duration_min <= 0:
+        raise ValueError("Duration must be a positive number of minutes")
+
+    srpe = round(float(rpe) * duration_min, 1) if rpe is not None and rpe > 0 else None
+    trimp = None
+    if sport_type in ("RUN", "CYCLE") and _can_use_trimp(avg_hr, resting_hr, max_hr):
+        hr_reserve = (avg_hr - resting_hr) / (max_hr - resting_hr)
+        if clamp_hr or 0.0 <= hr_reserve <= 1.0:
+            hr_reserve = _clamp(hr_reserve, 0.0, 1.0)
+            load = duration_min * hr_reserve * 0.64 * math.exp(TRIMP_WEIGHT * hr_reserve)
+            trimp = round(load, 1)
+    return LoadMetrics(srpe, trimp)
+
+
 def calculate_load(
     sport_type: str,
     duration_min: Optional[int],
@@ -39,23 +69,11 @@ def calculate_load(
     resting_hr: Optional[int] = None,
     max_hr: Optional[int] = None,
 ) -> LoadResult:
-    """Estimate the training load (arbitrary units) of a single session.
-
-    Raises:
-        ValueError: if the duration is not positive, or if neither a usable
-            heart-rate profile nor an RPE value is provided.
-    """
-    if duration_min is None or duration_min <= 0:
-        raise ValueError("Duration must be a positive number of minutes")
-
-    if sport_type != "STRENGTH" and _can_use_trimp(avg_hr, resting_hr, max_hr):
-        hr_reserve = (avg_hr - resting_hr) / (max_hr - resting_hr)
-        hr_reserve = _clamp(hr_reserve, 0.0, 1.0)
-        load = duration_min * hr_reserve * 0.64 * math.exp(TRIMP_WEIGHT * hr_reserve)
-        return LoadResult(round(load, 1), "TRIMP")
-
-    if rpe is not None and rpe > 0:
-        return LoadResult(round(float(rpe) * duration_min, 1), "S-RPE")
+    metrics = calculate_metrics(sport_type, duration_min, rpe, avg_hr, resting_hr, max_hr, clamp_hr=True)
+    if metrics.trimp_au is not None:
+        return LoadResult(metrics.trimp_au, "TRIMP")
+    if metrics.srpe_au is not None:
+        return LoadResult(metrics.srpe_au, "S-RPE")
 
     raise ValueError(
         "Provide RPE, or heart-rate data together with a profile "

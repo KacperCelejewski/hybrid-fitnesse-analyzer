@@ -58,20 +58,10 @@ export const RPE_LABELS = {
   10: 'Max effort',
 }
 
-const METHOD_LABELS = { TRIMP: 'By heart rate', 'S-RPE': 'By effort × time' }
-
-export function methodLabel(method) {
-  return METHOD_LABELS[method] || method
+export function formatSrpe(total) {
+  return total === null ? 'S-RPE unavailable' : `${Math.round(total)} AU S-RPE`
 }
 
-// One colour language for load state, shared by the decision, calendar and charts.
-export const STATE_COLOR = {
-  push: 'var(--state-low)',
-  steady: 'var(--state-usual)',
-  easy: 'var(--state-ramping)',
-  rest: 'var(--state-high)',
+export function missingRpeText(count) {
+  return `${count} ${count === 1 ? 'session' : 'sessions'} missing RPE`
 }
-
-export const STATE_LABEL = { push: 'Low', steady: 'Usual', easy: 'Ramping', rest: 'High' }
-
-export const STATE_LETTER = { push: 'L', steady: 'U', easy: 'R', rest: 'H' }

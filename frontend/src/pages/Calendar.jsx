@@ -3,8 +3,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import SessionRow from '../components/SessionRow'
 import SessionsGate from '../components/SessionsGate'
 import { useSessions } from '../sessions/SessionsContext'
-import { SPORT_META, STATE_COLOR, STATE_LABEL, STATE_LETTER, formatDay, formatMonth, formatRange } from '../lib/format'
-import { addDays, isoDay, loadStatus, parseDay, weekStart } from '../lib/load'
+import { SPORT_META, formatDay, formatMonth, formatRange, formatSrpe, missingRpeText } from '../lib/format'
+import { addDays, isoDay, loadSummary, parseDay, weekStart } from '../lib/load'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -27,9 +27,9 @@ function weekCells(selectedIso) {
   })
 }
 
-function DayCell({ cell, list, state, selected, today, onSelect }) {
-  const total = Math.round(list.reduce((sum, s) => sum + (s.loadAu || 0), 0))
-  const label = `${formatDay(cell.iso)}, ${list.length === 0 ? 'no sessions' : `${list.length} ${list.length === 1 ? 'session' : 'sessions'}, ${total} AU${state ? `, load state ${STATE_LABEL[state].toLowerCase()}` : ''}`}`
+function DayCell({ cell, list, selected, today, onSelect }) {
+  const { total, missingCount } = loadSummary(list)
+  const label = `${formatDay(cell.iso)}, ${list.length === 0 ? 'no sessions' : `${list.length} ${list.length === 1 ? 'session' : 'sessions'}, ${formatSrpe(total)}${missingCount ? `, ${missingRpeText(missingCount)}` : ''}`}`
   return (
     <button
       type="button"
@@ -44,11 +44,9 @@ function DayCell({ cell, list, state, selected, today, onSelect }) {
           <span key={s.id} className={`dot sport-${(SPORT_META[s.type] || SPORT_META.RUN).cls}`} />
         ))}
       </span>
-      {total > 0 && <span className="cal-load num" aria-hidden="true">{total}</span>}
-      {state && <span className="cal-state" style={{ background: STATE_COLOR[state] }} aria-hidden="true" />}
-      {state && (
-        <span className="cal-state-letter" style={{ color: STATE_COLOR[state] }} aria-hidden="true">
-          {STATE_LETTER[state]}
+      {list.length > 0 && (
+        <span className="cal-load num" aria-hidden="true">
+          {total === null ? '—' : Math.round(total)}{missingCount > 0 && '*'}
         </span>
       )}
     </button>
@@ -73,18 +71,8 @@ export default function Calendar({ onRepeat, onEdit }) {
     return map
   }, [sessions])
 
-  const weekNorm = useMemo(() => loadStatus(sessions).chronic, [sessions])
-
-  // Load state as it stood at the end of each day that has sessions (needs a baseline by then).
-  const stateByDay = useMemo(() => {
-    const map = new Map()
-    for (const iso of byDay.keys()) {
-      const { state } = loadStatus(sessions, parseDay(iso))
-      if (STATE_COLOR[state]) map.set(iso, state)
-    }
-    return map
-  }, [sessions, byDay])
   const selectedSessions = byDay.get(selected) || []
+  const selectedLoad = loadSummary(selectedSessions)
 
   function shiftMonth(delta) {
     setMonth((m) => new Date(m.getFullYear(), m.getMonth() + delta, 1))
@@ -138,7 +126,6 @@ export default function Calendar({ onRepeat, onEdit }) {
                   key={c.iso}
                   cell={c}
                   list={byDay.get(c.iso) || []}
-                  state={stateByDay.get(c.iso)}
                   selected={selected === c.iso}
                   today={c.iso === todayIso}
                   onSelect={setSelected}
@@ -167,7 +154,6 @@ export default function Calendar({ onRepeat, onEdit }) {
                   key={c.iso}
                   cell={c}
                   list={byDay.get(c.iso) || []}
-                  state={stateByDay.get(c.iso)}
                   selected={selected === c.iso}
                   today={c.iso === todayIso}
                   onSelect={setSelected}
@@ -176,35 +162,32 @@ export default function Calendar({ onRepeat, onEdit }) {
             </div>
           </div>
 
- <p className="cal-key">
-            <span>Bar colour = load state at the end of that day:</span>
-            {Object.keys(STATE_LABEL).map((k) => (
-              <span key={k} className="cal-key-item">
-                <span className="cal-key-swatch" style={{ background: STATE_COLOR[k] }} aria-hidden="true" />
-                <strong className="cal-key-letter" style={{ color: STATE_COLOR[k] }} aria-hidden="true">{STATE_LETTER[k]}</strong>
-                {STATE_LABEL[k]}
-              </span>
-            ))}
-          </p>
+          <p className="cal-key">Daily totals use S-RPE. * Missing effort ratings.</p>
 
           <section className="cal-detail" aria-labelledby="day-detail" aria-live="polite">
             <h2 id="day-detail">{formatDay(selected)}</h2>
             {selectedSessions.length === 0 ? (
               <p className="state-note">No sessions logged on this day.</p>
             ) : (
-              <ul className="session-list">
-                {selectedSessions.map((s) => (
-                  <SessionRow
-                    key={s.id}
-                    session={s}
-                    onDelete={removeSession}
-                    onRepeat={onRepeat}
-                    onEdit={onEdit}
-                    weekNorm={weekNorm}
-                    showDate={false}
-                  />
-                ))}
-              </ul>
+              <>
+                <p className="section-note">
+                  {formatSrpe(selectedLoad.total)}
+                  {selectedLoad.total !== null && selectedLoad.missingCount > 0 && ' (partial)'}
+                  {selectedLoad.missingCount > 0 && ` · ${missingRpeText(selectedLoad.missingCount)}`}
+                </p>
+                <ul className="session-list">
+                  {selectedSessions.map((s) => (
+                    <SessionRow
+                      key={s.id}
+                      session={s}
+                      onDelete={removeSession}
+                      onRepeat={onRepeat}
+                      onEdit={onEdit}
+                      showDate={false}
+                    />
+                  ))}
+                </ul>
+              </>
             )}
           </section>
         </div>

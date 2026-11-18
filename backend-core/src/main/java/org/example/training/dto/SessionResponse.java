@@ -19,6 +19,8 @@ public record SessionResponse(
         String notes,
         Double loadAu,
         String loadMethod,
+        Double srpeAu,
+        Double trimpAu,
         List<StrengthExercise> exercises
 ) {
     public static SessionResponse from(TrainingSession s) {
@@ -34,6 +36,8 @@ public record SessionResponse(
                 s.getNotes(),
                 s.getLoadAu(),
                 s.getLoadMethod(),
+                s.getSrpeAu(),
+                s.getTrimpAu(),
                 s.getExercises());
     }
 }

@@ -514,6 +514,7 @@ button:disabled {
 }
 
 .chart-col {
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -522,6 +523,15 @@ button:disabled {
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.chart-missing {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .chart-col:hover .chart-stack {

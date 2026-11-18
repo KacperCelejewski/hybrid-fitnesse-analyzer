@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react'
 import Explainer from '../components/Explainer'
 import LoadChart from '../components/LoadChart'
-import RatioScale from '../components/RatioScale'
 import SessionsGate from '../components/SessionsGate'
 import { useSessions } from '../sessions/SessionsContext'
-import { SPORT_META, formatShort } from '../lib/format'
-import { decisionCopy, loadStatus, sportBreakdown, weeklySeries } from '../lib/load'
+import { SPORT_META, formatShort, formatSrpe, missingRpeText } from '../lib/format'
+import { loadStatus, sportBreakdown, weeklySeries } from '../lib/load'
 
 const RANGES = [4, 8, 12]
 
@@ -23,7 +22,7 @@ export default function Trends() {
   )
 
   // Drop empty windows before the first logged one so a short history is not mostly dead space.
-  const firstUsed = series.findIndex((w) => w.total > 0)
+  const firstUsed = series.findIndex((w) => w.knownCount + w.missingCount > 0)
   const visible = series.slice(Math.min(Math.max(firstUsed, 0), Math.max(series.length - 4, 0)))
   const columns = visible.map((w, i) => {
     const newMonth = i === 0 || w.end.getMonth() !== visible[i - 1].end.getMonth()
@@ -33,11 +32,11 @@ export default function Trends() {
       title: `7 days to ${formatShort(w.end)}`,
       total: w.total,
       byType: w.byType,
+      missingCount: w.missingCount,
       current: i === visible.length - 1,
     }
   })
-  const lastWindow = series[series.length - 1]
-  const copy = decisionCopy(status)
+  const current = status.current
   const hasData = sessions.length > 0
 
   return (
@@ -45,7 +44,7 @@ export default function Trends() {
       <header className="page-header row">
         <div>
           <h1>Trends</h1>
-          <p className="page-sub">The last 7 days against your normal week, and how load builds across sports.</p>
+          <p className="page-sub">Compare logged S-RPE across weeks and sports.</p>
         </div>
         <div className="btn-group" role="group" aria-label="Time range">
           {RANGES.map((w) => (
@@ -67,19 +66,17 @@ export default function Trends() {
         <p className="state-note">Nothing to chart yet. Log a workout and your weekly load will show up here.</p>
       ) : (
         <>
-          <section className="section" aria-labelledby="ratio">
+          <section className="section" aria-labelledby="recent-load">
             <div className="section-head">
-              <h2 id="ratio">Last 7 days against your norm</h2>
+              <h2 id="recent-load">Last 7 days</h2>
             </div>
-            {status.ratio != null ? (
-              <>
-                <RatioScale status={status} wide />
-                <p className="section-note">
-                  {formatShort(lastWindow.start)} – {formatShort(lastWindow.end)}: <span className="num">{status.acute} AU</span> against a normal week of <span className="num">{status.chronic} AU</span>.
-                </p>
-              </>
-            ) : (
-              <p className="state-note">{copy.detail}</p>
+            <p className="section-note">
+              {current.knownCount + current.missingCount === 0 ? 'No sessions logged in this period.' : formatSrpe(current.total)}
+              {current.total !== null && current.missingCount > 0 && ' (partial)'}
+              {current.missingCount > 0 && ` · ${missingRpeText(current.missingCount)}`}
+            </p>
+            {status.missingCount > 0 && (
+              <p className="state-note">Add missing effort ratings to compare recent weeks.</p>
             )}
           </section>
 
@@ -90,9 +87,9 @@ export default function Trends() {
             <LoadChart
               columns={columns}
               caption={`Training load in the last ${weeks} windows of 7 days, each window ending on the date shown`}
-              unitLabel="AU per 7 days"
-              reference={status.chronic || null}
-              referenceLabel="Normal 7 days"
+              unitLabel="S-RPE per 7 days"
+              reference={status.average}
+              referenceLabel="Average of logged weeks over 28 days"
             />
           </section>
 
@@ -109,17 +106,20 @@ export default function Trends() {
                     <div className="split-main">
                       <div className="split-head">
                         <span>{label}</span>
-                        <span className="num">{Math.round(s.share * 100)}%</span>
+                        {s.share !== null && <span className="num">{Math.round(s.share * 100)}%</span>}
                       </div>
-                      <div className="split-track" aria-hidden="true">
-                        <span className={`sport-${cls}`} style={{ width: `${s.share * 100}%` }} />
-                      </div>
+                      {s.share !== null && (
+                        <div className="split-track" aria-hidden="true">
+                          <span className={`sport-${cls}`} style={{ width: `${s.share * 100}%` }} />
+                        </div>
+                      )}
                       <div className="split-meta">
                         {s.count === 0
                           ? 'No sessions'
                           : [
                               `${s.count} ${s.count === 1 ? 'session' : 'sessions'}`,
-                              `${s.load} AU`,
+                              formatSrpe(s.total) + (s.total !== null && s.missingCount ? ' (partial)' : ''),
+                              s.missingCount ? missingRpeText(s.missingCount) : null,
                               s.avgHr ? `avg ${s.avgHr} bpm` : null,
                               s.avgSets ? `avg ${s.avgSets} sets` : null,
                             ].filter(Boolean).join(' · ')}

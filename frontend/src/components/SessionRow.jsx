@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Ellipsis, Pencil, Repeat2, Trash2 } from 'lucide-react'
-import { SPORT_META, formatDay, methodLabel, sessionMeta } from '../lib/format'
+import { SPORT_META, formatDay, sessionMeta } from '../lib/format'
+import { sessionSrpe } from '../lib/load'
 
-export default function SessionRow({ session, onDelete, onRepeat, onEdit, weekNorm, showDate = true }) {
+export default function SessionRow({ session, onDelete, onRepeat, onEdit, showDate = true }) {
   const [confirming, setConfirming] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -12,6 +13,7 @@ export default function SessionRow({ session, onDelete, onRepeat, onEdit, weekNo
   const meta = SPORT_META[session.type] || SPORT_META.RUN
   const { Icon } = meta
   const dayLabel = formatDay(session.date)
+  const srpe = sessionSrpe(session)
 
   // Close the menu on outside click or Escape; Escape returns focus to the trigger.
   useEffect(() => {
@@ -62,16 +64,11 @@ export default function SessionRow({ session, onDelete, onRepeat, onEdit, weekNo
         {error && <div className="inline-error" role="alert">{error}</div>}
       </div>
       <div className="session-load">
-        <span className="num">{Math.round(session.loadAu)}</span> AU
-        <div className="session-method">{methodLabel(session.loadMethod)}</div>
-        {weekNorm > 0 && (
-          <span
-            className="share"
-            role="img"
-            aria-label={`${Math.round((session.loadAu / weekNorm) * 100)}% of a normal week`}
-          >
-            <span style={{ width: `${Math.min(100, (session.loadAu / weekNorm) * 100)}%` }} />
-          </span>
+        {srpe === null
+          ? <span>RPE missing</span>
+          : <><span className="num">{Math.round(srpe)}</span> AU S-RPE</>}
+        {Number.isFinite(session.trimpAu) && (
+          <div className="session-method">{session.trimpAu} AU TRIMP</div>
         )}
       </div>
       <div className="session-actions">

@@ -5,25 +5,18 @@ import Explainer from '../components/Explainer'
 import SessionRow from '../components/SessionRow'
 import SessionsGate from '../components/SessionsGate'
 import { useSessions } from '../sessions/SessionsContext'
-import { dailySeries, loadStatus } from '../lib/load'
-import { formatDay, formatWeekdayShort } from '../lib/format'
-import { isoDay } from '../lib/load'
+import { dailySeries, isoDay, loadStatus } from '../lib/load'
+import { formatDay, formatSrpe, formatWeekdayShort, missingRpeText } from '../lib/format'
 
 export default function Today({ onLog, onOpenCalendar, onRepeat, onEdit }) {
   const { sessions, removeSession } = useSessions()
 
-  const { status, days, weekLoad, weekCount } = useMemo(() => {
-    const series = dailySeries(sessions, 14)
-    const last7 = series.slice(-7)
-    const iso = new Set(last7.map((d) => d.iso))
-    return {
-      status: loadStatus(sessions),
-      days: series,
-      weekLoad: Math.round(last7.reduce((sum, d) => sum + d.total, 0)),
-      weekCount: sessions.filter((s) => iso.has(s.date)).length,
-    }
-  }, [sessions])
-
+  const { status, days } = useMemo(() => ({
+    status: loadStatus(sessions),
+    days: dailySeries(sessions, 14),
+  }), [sessions])
+  const current = status.current
+  const weekCount = current.knownCount + current.missingCount
   const todayIso = isoDay(new Date())
   const columns = days.map((d) => ({
     key: d.iso,
@@ -31,6 +24,7 @@ export default function Today({ onLog, onOpenCalendar, onRepeat, onEdit }) {
     title: formatDay(d.iso),
     total: d.total,
     byType: d.byType,
+    missingCount: d.missingCount,
     current: d.iso === todayIso,
   }))
   const recent = sessions.slice(0, 3)
@@ -56,16 +50,16 @@ export default function Today({ onLog, onOpenCalendar, onRepeat, onEdit }) {
           <div className="section-head">
             <h2 id="last14">Last 14 days</h2>
             <p className="section-note">
-              <span className="num">{weekLoad}</span> load units (AU) in the last 7 days · <span className="num">{weekCount}</span>{' '}
+              <span className="num">{formatSrpe(current.total)}</span> in the last 7 days · <span className="num">{weekCount}</span>{' '}
               {weekCount === 1 ? 'session' : 'sessions'}
+              {current.total !== null && current.missingCount > 0 && ' · Partial'}
+              {current.missingCount > 0 && ` · ${missingRpeText(current.missingCount)}`}
             </p>
           </div>
           <LoadChart
             columns={columns}
             caption="Daily training load for the last 14 days"
-            unitLabel="AU per day"
-            reference={status.chronic ? status.chronic / 7 : null}
-            referenceLabel="Normal day"
+            unitLabel="S-RPE per day"
           />
         </section>
           )}
@@ -77,10 +71,9 @@ export default function Today({ onLog, onOpenCalendar, onRepeat, onEdit }) {
             <h2 id="recent">Recent sessions</h2>
             <button type="button" className="btn-text" onClick={onOpenCalendar}>See all in Calendar</button>
           </div>
-          {status.chronic > 0 && <p className="section-note key-note">The thin bar under each load shows its share of your normal week.</p>}
           <ul className="session-list">
             {recent.map((s) => (
-              <SessionRow key={s.id} session={s} onDelete={removeSession} onRepeat={onRepeat} onEdit={onEdit} weekNorm={status.chronic} />
+              <SessionRow key={s.id} session={s} onDelete={removeSession} onRepeat={onRepeat} onEdit={onEdit} />
             ))}
           </ul>
         </section>
