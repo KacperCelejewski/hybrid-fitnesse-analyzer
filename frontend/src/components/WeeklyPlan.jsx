@@ -5,6 +5,7 @@ import { formatDay } from '../lib/format'
 import { calendarDayInZone } from '../lib/planDates'
 import PlanDayEditor from './PlanDayEditor'
 import PlanGenerator from './PlanGenerator'
+import PlanProjection from './PlanProjection'
 
 export default function WeeklyPlan({ onOpenProfile }) {
   const [plan, setPlan] = useState(null)
@@ -124,6 +125,7 @@ export default function WeeklyPlan({ onOpenProfile }) {
               </li>
             ))}
           </ul>
+          <PlanProjection key={`${plan.id}:${plan.updatedAt}`} plan={plan} />
         </>
       )}
     </section>

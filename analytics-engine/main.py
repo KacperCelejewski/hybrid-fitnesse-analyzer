@@ -1,8 +1,10 @@
+from datetime import date, timedelta
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from banister import FitnessPoint, project
 from load_models import calculate_load, calculate_metrics
 
 app = FastAPI(title="LoadPace Analytics Engine", version="2.0.0")
@@ -25,6 +27,29 @@ class LoadResponse(BaseModel):
 class MetricsResponse(BaseModel):
     srpeAu: Optional[float]
     trimpAu: Optional[float]
+
+
+class ProjectionDay(BaseModel):
+    date: date
+    phase: Literal["ACTUAL", "FORECAST"]
+    quality: Literal["KNOWN", "HISTORY_GAP", "MISSING_RPE", "PLANNED_SESSION", "PLANNED_REST", "UNSCHEDULED"]
+    loadAu: float = Field(ge=0, allow_inf_nan=False)
+
+
+class ProjectionRequest(BaseModel):
+    days: list[ProjectionDay] = Field(min_length=1, max_length=97)
+
+    @model_validator(mode="after")
+    def validate_days(self):
+        for previous, day in zip(self.days, self.days[1:]):
+            if day.date - previous.date != timedelta(days=1):
+                raise ValueError("Projection days must be consecutive")
+        return self
+
+
+class ProjectionResponse(BaseModel):
+    points: list[FitnessPoint]
+    nextTsb: float
 
 
 @app.get("/health")
@@ -61,3 +86,9 @@ def metrics(request: LoadRequest):
         request.maxHr,
     )
     return MetricsResponse(srpeAu=result.srpe_au, trimpAu=result.trimp_au)
+
+
+@app.post("/projection", response_model=ProjectionResponse)
+def projection(request: ProjectionRequest):
+    points, next_tsb = project([day.loadAu for day in request.days])
+    return ProjectionResponse(points=points, nextTsb=next_tsb)

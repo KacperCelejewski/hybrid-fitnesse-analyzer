@@ -16,3 +16,7 @@ export function generatePlan(payload) {
 export function updatePlanDay(id, date, changes) {
   return apiRequest(`/api/plans/${id}/days/${date}`, { method: 'PATCH', body: changes })
 }
+
+export function getPlanProjection(id) {
+  return apiRequest(`/api/plans/${id}/projection`)
+}

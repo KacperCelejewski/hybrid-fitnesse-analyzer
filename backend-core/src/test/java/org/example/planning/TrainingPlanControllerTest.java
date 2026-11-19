@@ -2,21 +2,34 @@ package org.example.planning;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.example.analytics.AnalyticsClient;
+import org.example.analytics.AnalyticsClient.FitnessPoint;
+import org.example.analytics.AnalyticsClient.LoadMetrics;
+import org.example.analytics.AnalyticsClient.ProjectionDay;
+import org.example.analytics.AnalyticsClient.ProjectionResult;
+import org.example.training.SportType;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -36,6 +49,9 @@ class TrainingPlanControllerTest {
 
     @Autowired
     private ObjectMapper json;
+
+    @MockitoBean
+    private AnalyticsClient analytics;
 
     @Test
     void profilePreferencesProduceAPersistedPlanWithoutLoggingSessions() throws Exception {
@@ -140,6 +156,86 @@ class TrainingPlanControllerTest {
         getCurrent(owner).andExpect(status().isOk())
                 .andExpect(jsonPath("$.days[0].session.targetRpe").value(4))
                 .andExpect(jsonPath("$.days[5].session.type").value("RUN"));
+    }
+
+    @Test
+    void projectionUsesOwnPartialSrpeHistoryAndUpdatedFutureLoad() throws Exception {
+        String owner = register("projection-owner@loadpace.dev");
+        String other = register("projection-other@loadpace.dev");
+        savePreferences(owner, "RUN_FOCUS", "BEGINNER");
+        LocalDate tomorrow = tomorrow();
+        LocalDate start = tomorrow.plusDays(1);
+        LocalDate today = tomorrow.minusDays(1);
+        long id = generate(owner, start, List.of(start, start.plusDays(2))).path("id").asLong();
+
+        mvc.perform(get("/api/plans/{id}/projection", id).header("Authorization", other))
+                .andExpect(status().isNotFound());
+        verifyNoInteractions(analytics);
+        when(analytics.estimate(eq(SportType.RUN), eq(42), eq(5), eq(null), any()))
+                .thenReturn(new LoadMetrics(210.0, 100.0));
+        when(analytics.estimate(eq(SportType.RUN), eq(30), eq(null), eq(null), any()))
+                .thenReturn(new LoadMetrics(null, 50.0));
+        logRun(owner, today, 42, 5);
+        logRun(owner, today, 30, null);
+
+        when(analytics.project(anyList())).thenAnswer(call -> {
+            List<ProjectionDay> days = call.getArgument(0);
+            assertEquals(92, days.size());
+            assertEquals(today.minusDays(83), days.getFirst().date());
+            return new ProjectionResult(Collections.nCopies(days.size(), new FitnessPoint(31, 28, 3)), -7);
+        });
+        getProjection(owner, id)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.timeZone").value(ZONE))
+                .andExpect(jsonPath("$.planOnly").value(false))
+                .andExpect(jsonPath("$.warnings[1]").value("MISSING_RPE"))
+                .andExpect(jsonPath("$.points[13].date").value(today.toString()))
+                .andExpect(jsonPath("$.points[13].loadAu").value(210))
+                .andExpect(jsonPath("$.points[13].quality").value("MISSING_RPE"))
+                .andExpect(jsonPath("$.points[14].quality").value("UNSCHEDULED"))
+                .andExpect(jsonPath("$.points[15].loadAu").value(120))
+                .andExpect(jsonPath("$.points[16].quality").value("PLANNED_REST"))
+                .andExpect(jsonPath("$.points[22].phase").value("AFTER_PLAN"))
+                .andExpect(jsonPath("$.points[22].tsb").value(-7))
+                .andExpect(jsonPath("$.points[22].ctl").doesNotExist());
+
+        String edited = mvc.perform(patch("/api/plans/{id}/days/{date}", id, start)
+                        .header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"durationMin\":20}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        getProjection(owner, id)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.planUpdatedAt").value(json.readTree(edited).path("updatedAt").asText()))
+                .andExpect(jsonPath("$.points[13].loadAu").value(210))
+                .andExpect(jsonPath("$.points[15].loadAu").value(80));
+    }
+
+    @Test
+    void analyticsUnavailableDoesNotPreventReadingThePlan() throws Exception {
+        String owner = register("projection-offline@loadpace.dev");
+        savePreferences(owner, "BALANCED", "BEGINNER");
+        LocalDate start = tomorrow();
+        long id = generate(owner, start, List.of(start, start.plusDays(1))).path("id").asLong();
+        when(analytics.project(anyList())).thenThrow(new AnalyticsClient.AnalyticsUnavailableException());
+
+        getProjection(owner, id).andExpect(status().isServiceUnavailable());
+        getCurrent(owner).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions getProjection(String token, long id) throws Exception {
+        return mvc.perform(get("/api/plans/{id}/projection", id).header("Authorization", token));
+    }
+
+    private void logRun(String token, LocalDate day, int minutes, Integer rpe) throws Exception {
+        var payload = json.createObjectNode().put("date", day.toString()).put("type", "RUN")
+                .put("durationMin", minutes);
+        if (rpe != null) {
+            payload.put("rpe", rpe);
+        }
+        mvc.perform(post("/api/sessions").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(payload.toString()))
+                .andExpect(status().isCreated());
     }
 
     private LocalDate tomorrow() {

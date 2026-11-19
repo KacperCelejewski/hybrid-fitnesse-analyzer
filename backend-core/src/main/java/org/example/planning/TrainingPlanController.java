@@ -21,14 +21,22 @@ import java.time.LocalDate;
 public class TrainingPlanController {
 
     private final TrainingPlanService service;
+    private final PlanProjectionService projectionService;
 
-    public TrainingPlanController(TrainingPlanService service) {
+    public TrainingPlanController(TrainingPlanService service, PlanProjectionService projectionService) {
         this.service = service;
+        this.projectionService = projectionService;
     }
 
     @GetMapping("/current")
     public ResponseEntity<TrainingPlanResponse> current(Authentication auth) {
         return response(service.current(auth.getName()));
+    }
+
+    @GetMapping("/{id}/projection")
+    public ResponseEntity<PlanProjectionResponse> projection(Authentication auth, @PathVariable Long id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(projectionService.get(auth.getName(), id));
     }
 
     @PostMapping("/generate")

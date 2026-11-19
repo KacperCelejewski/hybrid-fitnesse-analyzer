@@ -922,6 +922,45 @@ button:disabled {
 }
 
 .plan-generator .btn-group,
+.plan-projection {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.projection-chart {
+  margin: 0.75rem 0;
+}
+
+.projection-plot {
+  display: block;
+  width: 100%;
+  max-height: 15rem;
+  background: var(--sunken);
+  border-radius: var(--radius);
+}
+
+.projection-values summary {
+  cursor: pointer;
+}
+
+.projection-table-wrap {
+  overflow-x: auto;
+  margin-top: 0.65rem;
+}
+
+.projection-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.projection-table th,
+.projection-table td {
+  padding: 0.45rem;
+  border-bottom: 1px solid var(--line);
+}
+
 .plan-day-editor .btn-group {
   flex-wrap: wrap;
 }
