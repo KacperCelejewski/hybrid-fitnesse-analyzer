@@ -3,6 +3,7 @@ import Decision from '../components/Decision'
 import LoadChart from '../components/LoadChart'
 import Explainer from '../components/Explainer'
 import SessionRow from '../components/SessionRow'
+import Reminders from '../components/Reminders'
 import SessionsGate from '../components/SessionsGate'
 import { useSessions } from '../sessions/SessionsContext'
 import { dailySeries, isoDay, loadStatus } from '../lib/load'
@@ -40,6 +41,8 @@ export default function Today({ onLog, onOpenCalendar, onRepeat, onEdit }) {
         <h1>Today</h1>
         <p className="page-sub">{formatDay(todayIso)}</p>
       </header>
+
+      <Reminders onOpenCalendar={onOpenCalendar} />
 
       <SessionsGate>
         <div className="today-top">

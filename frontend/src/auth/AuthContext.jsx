@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { apiRequest, getStoredToken, setUnauthorizedHandler, storeToken } from '../api/client'
 import { clearPlanOffline, clearPlanOfflineUnlessOwnedBy } from '../offline/offlineStore'
+import { clearReminderPrefs, clearReminderPrefsUnlessOwnedBy } from '../lib/reminderStorage'
 
 const AuthContext = createContext(null)
 
@@ -18,6 +19,7 @@ export function AuthProvider({ children }) {
     setUser(null)
     setOffline(false)
     clearPlanOffline()
+    clearReminderPrefs()
   }
 
   useEffect(() => {
@@ -39,6 +41,7 @@ export function AuthProvider({ children }) {
         setUser(me)
         setOffline(false)
         clearPlanOfflineUnlessOwnedBy(me.id)
+        clearReminderPrefsUnlessOwnedBy(me.id)
       })
       .catch((error) => {
         if (!active) return
@@ -62,6 +65,7 @@ export function AuthProvider({ children }) {
       body: { email, password },
     })
     await clearPlanOfflineUnlessOwnedBy(res.user.id)
+    clearReminderPrefsUnlessOwnedBy(res.user.id)
     storeToken(res.token)
     setToken(res.token)
     setUser(res.user)
@@ -75,6 +79,7 @@ export function AuthProvider({ children }) {
       body: { email, password, displayName },
     })
     await clearPlanOfflineUnlessOwnedBy(res.user.id)
+    clearReminderPrefsUnlessOwnedBy(res.user.id)
     storeToken(res.token)
     setToken(res.token)
     setUser(res.user)
