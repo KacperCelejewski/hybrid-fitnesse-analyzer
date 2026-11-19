@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { generatePlan, getCurrentPlan, updatePlanDay } from '../api/plans'
 import { getProfile } from '../api/profile'
+import { useAuth } from '../auth/AuthContext'
+import { clearPlanOffline, loadPlanOffline, savePlanOffline } from '../offline/offlineStore'
 import { formatDay } from '../lib/format'
 import { calendarDayInZone } from '../lib/planDates'
+import { formatSavedAt } from '../offline/formatSavedAt'
 import PlanDayEditor from './PlanDayEditor'
 import PlanGenerator from './PlanGenerator'
 import PlanProjection from './PlanProjection'
 
 export default function WeeklyPlan({ onOpenProfile }) {
+  const { user } = useAuth()
   const [plan, setPlan] = useState(null)
+  const [offlineSavedAt, setOfflineSavedAt] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState(null)
@@ -25,7 +30,21 @@ export default function WeeklyPlan({ onOpenProfile }) {
     async function load() {
       const [current, preferences] = await Promise.allSettled([getCurrentPlan(), getProfile()])
       if (!active) return
-      if (current.status === 'fulfilled') setPlan(current.value)
+      if (current.status === 'fulfilled') {
+        setPlan(current.value)
+        setOfflineSavedAt(null)
+        if (current.value) savePlanOffline(user.id, current.value)
+        else clearPlanOffline()
+      } else if (current.reason?.network) {
+        const copy = await loadPlanOffline(user.id)
+        if (!active) return
+        if (copy) {
+          setPlan(copy.plan)
+          setOfflineSavedAt(copy.savedAt)
+        }
+      } else if (current.reason?.status === 403) {
+        clearPlanOffline()
+      }
       if (preferences.status === 'fulfilled') setProfile(preferences.value)
       const error = current.status === 'rejected' ? current.reason
         : preferences.status === 'rejected' ? preferences.reason : null
@@ -34,7 +53,7 @@ export default function WeeklyPlan({ onOpenProfile }) {
     }
     load()
     return () => { active = false }
-  }, [requestId])
+  }, [requestId, user.id])
 
   function resetAction() {
     setGenerating(false)
@@ -48,7 +67,9 @@ export default function WeeklyPlan({ onOpenProfile }) {
     setActionError(null)
     setMessage(null)
     try {
-      setPlan(await request())
+      const saved = await request()
+      setPlan(saved)
+      savePlanOffline(user.id, saved)
       resetAction()
       setMessage(successMessage)
     } catch (error) {
@@ -101,6 +122,11 @@ export default function WeeklyPlan({ onOpenProfile }) {
             {formatDay(plan.startDate)} – {formatDay(plan.days.at(-1).date)} · {plan.timeZone}
             {complete && ' · Completed'}
           </p>
+          {offlineSavedAt && (
+            <p className="section-note" role="status">
+              Offline · plan saved {formatSavedAt(offlineSavedAt)}. Reconnect to edit.
+            </p>
+          )}
           <ul className="plan-days">
             {plan.days.map((day) => (
               <li key={day.date}>
@@ -110,7 +136,7 @@ export default function WeeklyPlan({ onOpenProfile }) {
                     <strong>{day.session?.title || 'Rest'}</strong>
                     {day.session && <p>{day.session.durationMin} min · Target RPE {day.session.targetRpe}</p>}
                   </div>
-                  {day.session && day.date > today && !generating && !editingDate && (
+                  {day.session && !offlineSavedAt && day.date > today && !generating && !editingDate && (
                     <button type="button" className="btn-secondary" aria-label={`Edit plan for ${formatDay(day.date)}`}
                       onClick={() => {
                         setMessage(null)
@@ -125,7 +151,7 @@ export default function WeeklyPlan({ onOpenProfile }) {
               </li>
             ))}
           </ul>
-          <PlanProjection key={`${plan.id}:${plan.updatedAt}`} plan={plan} />
+          {!offlineSavedAt && <PlanProjection key={`${plan.id}:${plan.updatedAt}`} plan={plan} />}
         </>
       )}
     </section>

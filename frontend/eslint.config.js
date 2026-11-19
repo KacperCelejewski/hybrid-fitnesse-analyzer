@@ -18,4 +18,8 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
+  {
+    files: ['sw/**/*.js'],
+    languageOptions: { globals: globals.serviceworker },
+  },
 ])

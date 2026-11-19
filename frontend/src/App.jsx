@@ -8,6 +8,7 @@ import Calendar from './pages/Calendar'
 import LogWorkout from './pages/LogWorkout'
 import Trends from './pages/Trends'
 import Profile from './pages/Profile'
+import OfflinePlan from './pages/OfflinePlan'
 import { Sidebar, TabBar } from './components/Nav'
 
 function AppShell() {
@@ -67,10 +68,11 @@ function AppShell() {
 }
 
 function AuthGate() {
-  const { isAuthenticated, loading } = useAuth()
+  const { isAuthenticated, loading, offline } = useAuth()
   if (loading) {
     return <div className="auth-loading" role="status">Loading…</div>
   }
+  if (isAuthenticated && offline) return <OfflinePlan />
   return isAuthenticated ? <AppShell /> : <AuthPage />
 }
 

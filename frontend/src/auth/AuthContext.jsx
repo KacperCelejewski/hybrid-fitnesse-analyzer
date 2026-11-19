@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { apiRequest, getStoredToken, storeToken } from '../api/client'
+import { apiRequest, getStoredToken, setUnauthorizedHandler, storeToken } from '../api/client'
+import { clearPlanOffline, clearPlanOfflineUnlessOwnedBy } from '../offline/offlineStore'
 
 const AuthContext = createContext(null)
 
@@ -7,9 +8,25 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => getStoredToken())
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(Boolean(getStoredToken()))
+  // True when a stored token exists but the server could not be reached to confirm it.
+  const [offline, setOffline] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
-  // On first load with a stored token, resolve the current user. If the token
-  // is invalid or expired, drop it so the UI falls back to the login screen.
+  function endSession() {
+    storeToken(null)
+    setToken(null)
+    setUser(null)
+    setOffline(false)
+    clearPlanOffline()
+  }
+
+  useEffect(() => {
+    setUnauthorizedHandler(endSession)
+    return () => setUnauthorizedHandler(null)
+  }, [])
+
+  // On first load with a stored token, resolve the current user. A 401 drops the
+  // session and the offline copy; any other failure keeps the token and goes offline.
   // When there is no token, loading already starts as false (see useState above).
   useEffect(() => {
     if (!token) {
@@ -18,13 +35,17 @@ export function AuthProvider({ children }) {
     let active = true
     apiRequest('/api/auth/me', { token })
       .then((me) => {
-        if (active) setUser(me)
+        if (!active) return
+        setUser(me)
+        setOffline(false)
+        clearPlanOfflineUnlessOwnedBy(me.id)
       })
-      .catch(() => {
-        if (active) {
-          storeToken(null)
-          setToken(null)
-          setUser(null)
+      .catch((error) => {
+        if (!active) return
+        if (error.status === 401) {
+          endSession()
+        } else {
+          setOffline(true)
         }
       })
       .finally(() => {
@@ -33,16 +54,18 @@ export function AuthProvider({ children }) {
     return () => {
       active = false
     }
-  }, [token])
+  }, [token, attempt])
 
   async function login(email, password) {
     const res = await apiRequest('/api/auth/login', {
       method: 'POST',
       body: { email, password },
     })
+    await clearPlanOfflineUnlessOwnedBy(res.user.id)
     storeToken(res.token)
     setToken(res.token)
     setUser(res.user)
+    setOffline(false)
     return res.user
   }
 
@@ -51,19 +74,22 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: { email, password, displayName },
     })
+    await clearPlanOfflineUnlessOwnedBy(res.user.id)
     storeToken(res.token)
     setToken(res.token)
     setUser(res.user)
+    setOffline(false)
     return res.user
   }
 
-  function logout() {
-    storeToken(null)
-    setToken(null)
-    setUser(null)
+  function retry() {
+    setLoading(true)
+    setAttempt((n) => n + 1)
   }
 
-  const value = { token, user, loading, isAuthenticated: Boolean(token), login, register, logout }
+  const value = {
+    token, user, loading, offline, isAuthenticated: Boolean(token), login, register, logout: endSession, retry,
+  }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

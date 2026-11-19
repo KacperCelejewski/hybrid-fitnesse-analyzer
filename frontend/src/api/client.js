@@ -5,11 +5,19 @@ const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
 const TOKEN_KEY = 'loadpace.token'
 
 class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, { network = false } = {}) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.network = network
   }
+}
+
+// Called when a protected request is rejected with 401 for the session that is still current.
+let unauthorizedHandler = null
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler
 }
 
 export function getStoredToken() {
@@ -44,7 +52,7 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new Error("Can't reach the server. Check your connection and try again.")
+    throw new ApiError("Can't reach the server. Check your connection and try again.", 0, { network: true })
   }
 
   const text = await response.text()
@@ -56,6 +64,10 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
       // Non-JSON body (e.g. a container error page); keep the raw text for messaging.
       data = { detail: text }
     }
+  }
+
+  if (response.status === 401 && authToken && authToken === getStoredToken() && !path.startsWith('/api/auth/')) {
+    unauthorizedHandler?.()
   }
 
   if (!response.ok) {
