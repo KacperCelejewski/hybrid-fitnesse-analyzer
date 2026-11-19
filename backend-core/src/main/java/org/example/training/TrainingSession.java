@@ -8,10 +8,12 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import org.example.user.User;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -24,7 +26,8 @@ import java.util.List;
  * estimated for it (in arbitrary units, AU) and the model used to compute it.
  */
 @Entity
-@Table(name = "training_sessions")
+@Table(name = "training_sessions", indexes = @Index(
+        name = "ux_training_sessions_import", columnList = "user_id, source, external_activity_id", unique = true))
 public class TrainingSession {
 
     @Id
@@ -77,6 +80,23 @@ public class TrainingSession {
 
     @Column(name = "trimp_au")
     private Double trimpAu;
+
+    @Enumerated(EnumType.STRING)
+    @ColumnDefault("'MANUAL'")
+    @Column(nullable = false, length = 20)
+    private SessionSource source = SessionSource.MANUAL;
+
+    /** Provider activity id kept as text so large ids never lose precision. */
+    @Column(name = "external_activity_id", length = 64)
+    private String externalActivityId;
+
+    /** Imported start moment (UTC); the session date is its day in the owner's zone. */
+    @Column(name = "started_at")
+    private Instant startedAt;
+
+    /** Source duration in seconds; durationMin is its explicit rounding. */
+    @Column(name = "duration_seconds")
+    private Integer durationSeconds;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -199,6 +219,34 @@ public class TrainingSession {
         this.trimpAu = trimpAu;
         this.loadAu = trimpAu != null ? trimpAu : srpeAu;
         this.loadMethod = trimpAu != null ? "TRIMP" : srpeAu != null ? "S-RPE" : null;
+    }
+
+    public SessionSource getSource() {
+        return source;
+    }
+
+    public String getExternalActivityId() {
+        return externalActivityId;
+    }
+
+    public Instant getStartedAt() {
+        return startedAt;
+    }
+
+    public Integer getDurationSeconds() {
+        return durationSeconds;
+    }
+
+    public void setImportOrigin(SessionSource source, String externalActivityId, Instant startedAt,
+                                Integer durationSeconds) {
+        this.source = source;
+        this.externalActivityId = externalActivityId;
+        this.startedAt = startedAt;
+        this.durationSeconds = durationSeconds;
+    }
+
+    public boolean isImported() {
+        return source != SessionSource.MANUAL;
     }
 
     public Instant getCreatedAt() {

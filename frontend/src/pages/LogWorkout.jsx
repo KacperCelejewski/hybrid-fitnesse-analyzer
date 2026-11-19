@@ -39,6 +39,8 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
   const [saved, setSaved] = useState(null)
   const [saving, setSaving] = useState(false)
 
+  // Imported sessions keep their measurements; only RPE and notes can be added.
+  const imported = editing && prefill?.source === 'GARMIN_CONNECT'
   const isEndurance = type === 'RUN' || type === 'CYCLE'
   const isLegacyStrength = editing && prefill?.type === 'STRENGTH' && !prefill.exercises?.length
   const id = (name) => `${uid}-${name}`
@@ -68,7 +70,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
     setError(null)
     setSaving(true)
     try {
-      const payload = {
+      const payload = imported ? { rpe, notes: notes.trim() || null } : {
         date,
         type,
         durationMin: Number(duration),
@@ -158,9 +160,11 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
   return (
     <div className="page narrow">
       <header className="page-header">
-        <h1>{editing ? 'Edit workout' : 'Log workout'}</h1>
+        <h1>{imported && prefill.rpe == null ? 'Add RPE' : editing ? 'Edit workout' : 'Log workout'}</h1>
         <p className="page-sub">
-          {editing ? 'Change what you need and save.' : 'Record the time and effort of your workout.'}
+          {imported
+            ? 'Imported from Garmin Connect. The measurements are read-only; add how hard it felt.'
+            : editing ? 'Change what you need and save.' : 'Record the time and effort of your workout.'}
         </p>
       </header>
 
@@ -181,7 +185,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
               const { Icon, label } = SPORT_META[t]
               return (
                 <label key={t} className="segment">
-                  <input type="radio" name={id('sport')} value={t} checked={type === t} onChange={() => changeSport(t)} />
+                  <input type="radio" name={id('sport')} value={t} checked={type === t} disabled={imported} onChange={() => changeSport(t)} />
                   <span><Icon size={18} aria-hidden="true" />{label}</span>
                 </label>
               )
@@ -199,6 +203,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
               min="1"
               max="1440"
               required
+              disabled={imported}
               placeholder="45"
               value={duration}
               onChange={(e) => setDuration(e.target.value)}
@@ -208,8 +213,8 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
             <label htmlFor={id('date')}>
               Date{date && <span className="field-aside">{formatDay(date)}</span>}
             </label>
-            <input id={id('date')} type="date" required value={date} max={isoDay(new Date())} onChange={(e) => setDate(e.target.value)} />
-            <div className="chips">
+            <input id={id('date')} type="date" required disabled={imported} value={date} max={isoDay(new Date())} onChange={(e) => setDate(e.target.value)} />
+            {!imported && <div className="chips">
               {[['Today', 0], ['Yesterday', -1]].map(([label, offset]) => {
                 const iso = isoDay(addDays(new Date(), offset))
                 return (
@@ -218,7 +223,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
                   </button>
                 )
               })}
-            </div>
+            </div>}
           </div>
         </div>
 
@@ -245,7 +250,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
           <StrengthExercises id={id} exercises={exercises} onChange={setExercises} addButtonRef={addExerciseRef} />
         )}
 
-        <details className="more">
+        <details className="more" open={imported || undefined}>
           <summary>{isEndurance ? 'More details: distance, heart rate, notes' : 'More details'}</summary>
           <div className="field-row">
             {isEndurance && (
@@ -258,6 +263,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
                     inputMode="decimal"
                     step="0.1"
                     min="0"
+                    disabled={imported}
                     placeholder="10.0"
                     value={distance}
                     onChange={(e) => setDistance(e.target.value)}
@@ -271,6 +277,7 @@ export default function LogWorkout({ onOpenToday, onOpenProfile, prefill, editin
                     inputMode="numeric"
                     min="1"
                     max="250"
+                    disabled={imported}
                     placeholder="152"
                     value={avgHr}
                     onChange={(e) => setAvgHr(e.target.value)}

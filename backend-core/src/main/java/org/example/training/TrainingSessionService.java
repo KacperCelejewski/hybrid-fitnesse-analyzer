@@ -9,11 +9,14 @@ import org.example.training.dto.CreateSessionRequest;
 import org.example.training.dto.SessionResponse;
 import org.example.user.User;
 import org.example.user.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -25,18 +28,26 @@ public class TrainingSessionService {
     private static final Set<String> EDITABLE_FIELDS = Set.of(
             "date", "type", "durationMin", "rpe", "avgHr", "distanceKm", "sets", "notes", "exercises");
 
+    private static final Set<String> IMPORTED_EDITABLE_FIELDS = Set.of("rpe", "notes");
+
     private final TrainingSessionRepository sessionRepository;
+    private final ImportedActivityRepository importedActivities;
+    private final long refetchWindowDays;
     private final UserRepository userRepository;
     private final AnalyticsClient analyticsClient;
     private final ObjectMapper objectMapper;
     private final Validator validator;
 
     public TrainingSessionService(TrainingSessionRepository sessionRepository,
+                                  ImportedActivityRepository importedActivities,
+                                  @Value("${loadpace.garmin.window-days:7}") long refetchWindowDays,
                                   UserRepository userRepository,
                                   AnalyticsClient analyticsClient,
                                   ObjectMapper objectMapper,
                                   Validator validator) {
         this.sessionRepository = sessionRepository;
+        this.importedActivities = importedActivities;
+        this.refetchWindowDays = refetchWindowDays;
         this.userRepository = userRepository;
         this.analyticsClient = analyticsClient;
         this.objectMapper = objectMapper;
@@ -64,6 +75,13 @@ public class TrainingSessionService {
         User user = requireUser(email);
         TrainingSession session = sessionRepository.findOwnedSessionForUpdate(id, user)
                 .orElseThrow(SessionNotFoundException::new);
+        if (session.isImported()) {
+            changes.fieldNames().forEachRemaining(field -> {
+                if (!IMPORTED_EDITABLE_FIELDS.contains(field)) {
+                    throw new IllegalArgumentException("Imported sessions only allow RPE and notes to be edited");
+                }
+            });
+        }
         CreateSessionRequest request = mergeChanges(session, changes);
         validateSessionDetails(request);
 
@@ -171,6 +189,16 @@ public class TrainingSessionService {
         User user = requireUser(email);
         TrainingSession session = sessionRepository.findByIdAndUser(id, user)
                 .orElseThrow(SessionNotFoundException::new);
+        if (session.isImported() && session.getExternalActivityId() != null) {
+            importedActivities.findByUserIdAndSourceAndExternalActivityId(
+                    user.getId(), session.getSource(), session.getExternalActivityId())
+                    .ifPresent(marker -> {
+                        Instant now = Instant.now();
+                        Instant windowEnd = session.getStartedAt() == null ? now
+                                : session.getStartedAt().plus(Duration.ofDays(refetchWindowDays));
+                        marker.markDeleted(now, (windowEnd.isAfter(now) ? windowEnd : now).plus(Duration.ofDays(1)));
+                    });
+        }
         sessionRepository.delete(session);
     }
 

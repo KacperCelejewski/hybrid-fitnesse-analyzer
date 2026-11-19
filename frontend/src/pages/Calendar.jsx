@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import SessionRow from '../components/SessionRow'
 import SessionsGate from '../components/SessionsGate'
@@ -55,7 +55,12 @@ function DayCell({ cell, list, selected, today, onSelect }) {
 }
 
 export default function Calendar({ onRepeat, onEdit, onOpenProfile }) {
-  const { sessions, removeSession } = useSessions()
+  const { sessions, removeSession, reload } = useSessions()
+
+  // Picks up activities imported in the background.
+  useEffect(() => {
+    reload()
+  }, [reload])
   const [month, setMonth] = useState(() => {
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), 1)

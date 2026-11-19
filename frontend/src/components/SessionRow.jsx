@@ -65,7 +65,18 @@ export default function SessionRow({ session, onDelete, onRepeat, onEdit, showDa
       </div>
       <div className="session-load">
         {srpe === null
-          ? <span>RPE missing</span>
+          ? (session.source === 'GARMIN_CONNECT' && onEdit
+            ? (
+              <button
+                type="button"
+                className="btn-secondary row-action"
+                onClick={() => onEdit(session)}
+                aria-label={`Add RPE for ${meta.label.toLowerCase()} from ${dayLabel}`}
+              >
+                Add RPE
+              </button>
+            )
+            : <span>RPE missing</span>)
           : <><span className="num">{Math.round(srpe)}</span> AU S-RPE</>}
         {Number.isFinite(session.trimpAu) && (
           <div className="session-method">{session.trimpAu} AU TRIMP</div>

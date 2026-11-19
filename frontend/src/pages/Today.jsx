@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import Decision from '../components/Decision'
 import LoadChart from '../components/LoadChart'
 import Explainer from '../components/Explainer'
@@ -9,7 +9,12 @@ import { dailySeries, isoDay, loadStatus } from '../lib/load'
 import { formatDay, formatSrpe, formatWeekdayShort, missingRpeText } from '../lib/format'
 
 export default function Today({ onLog, onOpenCalendar, onRepeat, onEdit }) {
-  const { sessions, removeSession } = useSessions()
+  const { sessions, removeSession, reload } = useSessions()
+
+  // Picks up activities imported in the background.
+  useEffect(() => {
+    reload()
+  }, [reload])
 
   const { status, days } = useMemo(() => ({
     status: loadStatus(sessions),

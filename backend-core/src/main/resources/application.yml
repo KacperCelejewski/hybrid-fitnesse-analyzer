@@ -10,6 +10,8 @@ spring:
       mode: always
       schema-locations: classpath:session-load-schema.sql
   jpa:
+    # The schema script runs after Hibernate so it can use columns Hibernate adds.
+    defer-datasource-initialization: true
     hibernate:
       ddl-auto: update
     open-in-view: false
@@ -30,3 +32,10 @@ loadpace:
       expiration-ms: ${LOADPACE_JWT_EXPIRATION_MS:86400000}
   cors:
     allowed-origins: ${LOADPACE_CORS_ORIGINS:http://localhost:5173}
+  garmin:
+    # Off by default. The key is read only from the environment and kept on the backend.
+    enabled: ${LOADPACE_GARMIN_ENABLED:false}
+    api-key: ${LOADPACE_GARMIN_API_KEY:}
+    owner-user-id: ${LOADPACE_GARMIN_OWNER_USER_ID:}
+    zone: ${LOADPACE_GARMIN_ZONE:Europe/Warsaw}
+    poll-interval: ${LOADPACE_GARMIN_POLL_INTERVAL:PT15M}

@@ -42,6 +42,7 @@ export function sessionMeta(s) {
   if (exerciseCount) parts.push(`${exerciseCount} ${exerciseCount === 1 ? 'exercise' : 'exercises'}`)
   if (s.sets) parts.push(`${s.sets} sets`)
   if (s.avgHr) parts.push(`${s.avgHr} bpm`)
+  if (s.source === 'GARMIN_CONNECT') parts.push('Garmin Connect')
   return parts.join(' · ')
 }
 

@@ -1816,3 +1816,20 @@ input:-webkit-autofill:focus {
     font-size: 0.75rem;
   }
 }
+
+/* Garmin Connect integration */
+.integration {
+  display: grid;
+  gap: 12px;
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.integration h2 {
+  font-size: 1.125rem;
+}
+
+.integration-status p {
+  margin: 0 0 4px;
+}

@@ -46,6 +46,15 @@ export function SessionsProvider({ children }) {
     }
   }, [isAuthenticated])
 
+  // Quiet refresh for background imports: keeps the current list and ignores failures.
+  const reload = useCallback(async () => {
+    try {
+      setSessions(await listSessions())
+    } catch {
+      // The visible list stays as it was.
+    }
+  }, [])
+
   // Create a session and prepend it to the local list so the UI updates at once.
   const addSession = useCallback(async (payload) => {
     const created = await apiCreate(payload)
@@ -66,7 +75,7 @@ export function SessionsProvider({ children }) {
     setSessions((prev) => prev.filter((s) => s.id !== id))
   }, [])
 
-  const value = { sessions, loading, error, refresh, addSession, updateSession, removeSession }
+  const value = { sessions, loading, error, refresh, reload, addSession, updateSession, removeSession }
   return <SessionsContext.Provider value={value}>{children}</SessionsContext.Provider>
 }
 

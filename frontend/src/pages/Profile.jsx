@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getProfile, updateProfile } from '../api/profile'
+import GarminSync from '../components/GarminSync'
 
 const FIELDS = [
   { key: 'displayName', label: 'Display name', type: 'text' },
@@ -118,6 +119,8 @@ export default function Profile() {
           </div>
         </form>
       )}
+
+      <GarminSync />
     </div>
   )
 }

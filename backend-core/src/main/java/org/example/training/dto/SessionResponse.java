@@ -1,9 +1,11 @@
 package org.example.training.dto;
 
 import org.example.training.SportType;
+import org.example.training.SessionSource;
 import org.example.training.StrengthExercise;
 import org.example.training.TrainingSession;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -21,7 +23,10 @@ public record SessionResponse(
         String loadMethod,
         Double srpeAu,
         Double trimpAu,
-        List<StrengthExercise> exercises
+        List<StrengthExercise> exercises,
+        SessionSource source,
+        Instant startedAt,
+        Integer durationSeconds
 ) {
     public static SessionResponse from(TrainingSession s) {
         return new SessionResponse(
@@ -38,6 +43,9 @@ public record SessionResponse(
                 s.getLoadMethod(),
                 s.getSrpeAu(),
                 s.getTrimpAu(),
-                s.getExercises());
+                s.getExercises(),
+                s.getSource(),
+                s.getStartedAt(),
+                s.getDurationSeconds());
     }
 }
