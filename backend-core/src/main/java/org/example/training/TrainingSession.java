@@ -8,20 +8,26 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import org.example.user.User;
+import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * A single training session logged by a user, together with the training load
  * estimated for it (in arbitrary units, AU) and the model used to compute it.
  */
 @Entity
-@Table(name = "training_sessions")
+@Table(name = "training_sessions", indexes = @Index(
+        name = "ux_training_sessions_import", columnList = "user_id, source, external_activity_id", unique = true))
 public class TrainingSession {
 
     @Id
@@ -43,7 +49,7 @@ public class TrainingSession {
     private Integer durationMin;
 
     /** Session rating of perceived exertion on the CR-10 scale (1-10). */
-    @Column(name = "rpe", nullable = false)
+    @Column(name = "rpe")
     private Integer rpe;
 
     /** Average heart rate in bpm (endurance sessions). */
@@ -56,16 +62,41 @@ public class TrainingSession {
     @Column(name = "sets")
     private Integer sets;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "exercises")
+    private List<StrengthExercise> exercises;
+
     @Column(name = "notes", length = 1000)
     private String notes;
 
-    /** Session-RPE training load in arbitrary units (RPE x duration). */
-    @Column(name = "load_au", nullable = false)
+    @Column(name = "load_au")
     private Double loadAu;
 
-    /** Auxiliary TRIMP value, present only when heart-rate data and a profile allow it. */
-    @Column(name = "trimp")
-    private Double trimp;
+    @Column(name = "load_method", length = 20)
+    private String loadMethod;
+
+    @Column(name = "srpe_au")
+    private Double srpeAu;
+
+    @Column(name = "trimp_au")
+    private Double trimpAu;
+
+    @Enumerated(EnumType.STRING)
+    @ColumnDefault("'MANUAL'")
+    @Column(nullable = false, length = 20)
+    private SessionSource source = SessionSource.MANUAL;
+
+    /** Provider activity id kept as text so large ids never lose precision. */
+    @Column(name = "external_activity_id", length = 64)
+    private String externalActivityId;
+
+    /** Imported start moment (UTC); the session date is its day in the owner's zone. */
+    @Column(name = "started_at")
+    private Instant startedAt;
+
+    /** Source duration in seconds; durationMin is its explicit rounding. */
+    @Column(name = "duration_seconds")
+    private Integer durationSeconds;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -147,6 +178,14 @@ public class TrainingSession {
         this.sets = sets;
     }
 
+    public List<StrengthExercise> getExercises() {
+        return exercises == null ? List.of() : exercises;
+    }
+
+    public void setExercises(List<StrengthExercise> exercises) {
+        this.exercises = exercises;
+    }
+
     public String getNotes() {
         return notes;
     }
@@ -159,16 +198,55 @@ public class TrainingSession {
         return loadAu;
     }
 
-    public void setLoadAu(Double loadAu) {
-        this.loadAu = loadAu;
+    public String getLoadMethod() {
+        return loadMethod;
     }
 
-    public Double getTrimp() {
-        return trimp;
+    public Double getSrpeAu() {
+        if (srpeAu != null) {
+            return srpeAu;
+        }
+        // Legacy rows may only have their TRIMP recorded.
+        return loadMethod != null && rpe != null ? (double) durationMin * rpe : null;
     }
 
-    public void setTrimp(Double trimp) {
-        this.trimp = trimp;
+    public Double getTrimpAu() {
+        return trimpAu != null || !"TRIMP".equals(loadMethod) ? trimpAu : loadAu;
+    }
+
+    public void setLoadMetrics(Double srpeAu, Double trimpAu) {
+        this.srpeAu = srpeAu;
+        this.trimpAu = trimpAu;
+        this.loadAu = trimpAu != null ? trimpAu : srpeAu;
+        this.loadMethod = trimpAu != null ? "TRIMP" : srpeAu != null ? "S-RPE" : null;
+    }
+
+    public SessionSource getSource() {
+        return source;
+    }
+
+    public String getExternalActivityId() {
+        return externalActivityId;
+    }
+
+    public Instant getStartedAt() {
+        return startedAt;
+    }
+
+    public Integer getDurationSeconds() {
+        return durationSeconds;
+    }
+
+    public void setImportOrigin(SessionSource source, String externalActivityId, Instant startedAt,
+                                Integer durationSeconds) {
+        this.source = source;
+        this.externalActivityId = externalActivityId;
+        this.startedAt = startedAt;
+        this.durationSeconds = durationSeconds;
+    }
+
+    public boolean isImported() {
+        return source != SessionSource.MANUAL;
     }
 
     public Instant getCreatedAt() {

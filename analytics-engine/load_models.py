@@ -1,15 +1,18 @@
 """Training-load models for the LoadPace analytics engine.
 
-Every session, strength or endurance, is expressed on one common scale so that
-loads can be summed and fed to the fitness-fatigue projection:
+Two models are implemented, matching the disciplines handled by the platform:
 
-* **session-RPE** is always computed: ``load = RPE * duration`` (minutes).
-* **TRIMP** is computed additionally for endurance sessions with heart-rate
-  data and a profile (resting and max HR). It is an auxiliary indicator and is
-  never mixed into the common load:
+* **TRIMP** (Banister) for endurance sessions with heart-rate data:
   ``TRIMP = duration * HRr * 0.64 * e^(1.92 * HRr)`` where
   ``HRr = (avgHR - restHR) / (maxHR - restHR)`` is the fraction of
   heart-rate reserve.
+* **session-RPE** (Foster) for any sport: ``load = RPE * duration``.
+
+References:
+    Banister E.W., Calvert T.W., Planning for future performance:
+        implications for long term training, Can. J. Appl. Sport Sci., 1980.
+    Foster C. et al., A new approach to monitoring exercise training,
+        J. Strength Cond. Res., 2001.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import math
 from dataclasses import dataclass
 from typing import Optional
 
-# Exponential weighting factor of the TRIMP model (generic/men coefficient).
+# Exponential weighting factor of the Banister TRIMP model (generic/men coefficient).
 TRIMP_WEIGHT = 1.92
 
 
@@ -26,6 +29,36 @@ TRIMP_WEIGHT = 1.92
 class LoadResult:
     load_au: float
     trimp: Optional[float]
+
+
+@dataclass(frozen=True)
+class LoadMetrics:
+    srpe_au: Optional[float]
+    trimp_au: Optional[float]
+
+
+def calculate_metrics(
+    sport_type: str,
+    duration_min: Optional[int],
+    rpe: Optional[int] = None,
+    avg_hr: Optional[int] = None,
+    resting_hr: Optional[int] = None,
+    max_hr: Optional[int] = None,
+    *,
+    clamp_hr: bool = False,
+) -> LoadMetrics:
+    if duration_min is None or duration_min <= 0:
+        raise ValueError("Duration must be a positive number of minutes")
+
+    srpe = round(float(rpe) * duration_min, 1) if rpe is not None and rpe > 0 else None
+    trimp = None
+    if sport_type in ("RUN", "CYCLE") and _can_use_trimp(avg_hr, resting_hr, max_hr):
+        hr_reserve = (avg_hr - resting_hr) / (max_hr - resting_hr)
+        if clamp_hr or 0.0 <= hr_reserve <= 1.0:
+            hr_reserve = _clamp(hr_reserve, 0.0, 1.0)
+            load = duration_min * hr_reserve * 0.64 * math.exp(TRIMP_WEIGHT * hr_reserve)
+            trimp = round(load, 1)
+    return LoadMetrics(srpe, trimp)
 
 
 def calculate_load(
@@ -36,28 +69,10 @@ def calculate_load(
     resting_hr: Optional[int] = None,
     max_hr: Optional[int] = None,
 ) -> LoadResult:
-    """Estimate the training load (arbitrary units) of a single session.
-
-    ``load_au`` is always the session-RPE load. ``trimp`` is set only for
-    non-strength sessions with usable heart-rate data, otherwise ``None``.
-
-    Raises:
-        ValueError: if the duration or the RPE is missing or not positive.
-    """
-    if duration_min is None or duration_min <= 0:
-        raise ValueError("Duration must be a positive number of minutes")
-    if rpe is None or rpe <= 0:
+    metrics = calculate_metrics(sport_type, duration_min, rpe, avg_hr, resting_hr, max_hr, clamp_hr=True)
+    if metrics.srpe_au is None:
         raise ValueError("RPE is required to estimate the load of a session")
-
-    load_au = round(float(rpe) * duration_min, 1)
-
-    trimp = None
-    if sport_type != "STRENGTH" and _can_use_trimp(avg_hr, resting_hr, max_hr):
-        hr_reserve = (avg_hr - resting_hr) / (max_hr - resting_hr)
-        hr_reserve = _clamp(hr_reserve, 0.0, 1.0)
-        trimp = round(duration_min * hr_reserve * 0.64 * math.exp(TRIMP_WEIGHT * hr_reserve), 1)
-
-    return LoadResult(load_au, trimp)
+    return LoadResult(metrics.srpe_au, metrics.trimp_au)
 
 
 def _can_use_trimp(

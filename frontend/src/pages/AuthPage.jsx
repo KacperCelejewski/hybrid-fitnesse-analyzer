@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
+import Logo from '../components/Logo'
 import './AuthPage.css'
 
 export default function AuthPage() {
@@ -38,15 +39,12 @@ export default function AuthPage() {
   return (
     <div className="auth-screen">
       <div className="auth-card">
-        <div className="auth-brand">
-          <span className="auth-brand-icon" aria-hidden="true">⚡</span>
-          <span className="auth-brand-name">LoadPace</span>
-        </div>
+        <Logo />
         <h1 className="auth-title">{isRegister ? 'Create your account' : 'Welcome back'}</h1>
         <p className="auth-subtitle">
           {isRegister
-            ? 'Start tracking your multisport training load.'
-            : 'Sign in to continue to your training dashboard.'}
+            ? 'Log runs, rides and lifting in one load number.'
+            : 'Sign in to see what tomorrow should look like.'}
         </p>
 
         <form className="auth-form" onSubmit={handleSubmit}>
@@ -99,9 +97,9 @@ export default function AuthPage() {
         </form>
 
         <p className="auth-switch">
-          {isRegister ? 'Already have an account?' : "Don't have an account?"}{' '}
+          {isRegister ? 'Already have an account?' : 'New to LoadPace?'}{' '}
           <button type="button" className="auth-switch-btn" onClick={switchMode}>
-            {isRegister ? 'Sign in' : 'Sign up'}
+            {isRegister ? 'Sign in' : 'Create an account'}
           </button>
         </p>
       </div>

@@ -1,8 +1,24 @@
 // Thin fetch wrapper around the LoadPace backend API.
 // The base URL can be overridden at build time via VITE_API_URL.
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080'
 
-const TOKEN_KEY = 'loadpace.token'
+export const TOKEN_KEY = 'loadpace.token'
+
+class ApiError extends Error {
+  constructor(message, status, { network = false } = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.network = network
+  }
+}
+
+// Called when a protected request is rejected with 401 for the session that is still current.
+let unauthorizedHandler = null
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler
+}
 
 export function getStoredToken() {
   return localStorage.getItem(TOKEN_KEY)
@@ -28,11 +44,16 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
     headers.Authorization = `Bearer ${authToken}`
   }
 
-  const response = await fetch(`${BASE_URL}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  })
+  let response
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError("Can't reach the server. Check your connection and try again.", 0, { network: true })
+  }
 
   const text = await response.text()
   let data = null
@@ -45,9 +66,13 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
     }
   }
 
+  if (response.status === 401 && authToken && authToken === getStoredToken() && !path.startsWith('/api/auth/')) {
+    unauthorizedHandler?.()
+  }
+
   if (!response.ok) {
     const message = data?.detail || data?.message || `Request failed (${response.status})`
-    throw new Error(message)
+    throw new ApiError(message, response.status)
   }
 
   return data

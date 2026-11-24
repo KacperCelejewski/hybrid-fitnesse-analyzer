@@ -2,6 +2,8 @@ package org.example.user;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -45,6 +47,14 @@ public class User {
     /** Maximum heart rate in bpm. */
     @Column(name = "max_hr")
     private Integer maxHr;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "training_goal", length = 20)
+    private TrainingGoal trainingGoal;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "training_level", length = 20)
+    private TrainingLevel trainingLevel;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -122,6 +132,22 @@ public class User {
 
     public void setMaxHr(Integer maxHr) {
         this.maxHr = maxHr;
+    }
+
+    public TrainingGoal getTrainingGoal() {
+        return trainingGoal;
+    }
+
+    public void setTrainingGoal(TrainingGoal trainingGoal) {
+        this.trainingGoal = trainingGoal;
+    }
+
+    public TrainingLevel getTrainingLevel() {
+        return trainingLevel;
+    }
+
+    public void setTrainingLevel(TrainingLevel trainingLevel) {
+        this.trainingLevel = trainingLevel;
     }
 
     public Instant getCreatedAt() {

@@ -87,3 +87,19 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "online"
+
+
+@pytest.mark.parametrize(
+    ("inputs", "expected"),
+    [
+        ({"rpe": 5, "avgHr": 150, "restingHr": 60, "maxHr": 190}, {"srpeAu": 300.0, "trimpAu": 100.4}),
+        ({"avgHr": 150, "restingHr": 60, "maxHr": 190}, {"srpeAu": None, "trimpAu": 100.4}),
+        ({"rpe": 5, "avgHr": 150}, {"srpeAu": 300.0, "trimpAu": None}),
+        ({"rpe": 5, "avgHr": 210, "restingHr": 60, "maxHr": 190}, {"srpeAu": 300.0, "trimpAu": None}),
+        ({}, {"srpeAu": None, "trimpAu": None}),
+    ],
+)
+def test_calculate_metrics_returns_independent_nullable_values(inputs, expected):
+    response = client.post("/calculate-metrics", json={"type": "RUN", "durationMin": 60, **inputs})
+    assert response.status_code == 200
+    assert response.json() == expected
