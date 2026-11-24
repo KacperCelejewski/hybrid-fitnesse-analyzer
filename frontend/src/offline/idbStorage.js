@@ -29,6 +29,17 @@ async function run(mode, action) {
 
 export const idbStorage = {
   get: () => run('readonly', (store) => store.get(RECORD_KEY)),
-  put: (record) => run('readwrite', (store) => store.put(record, RECORD_KEY)),
-  clear: () => run('readwrite', (store) => store.clear()),
+  async put(record, allowed) {
+    const result = await run('readwrite', (store) => (
+      allowed() ? store.put(record, RECORD_KEY) : store.get(RECORD_KEY)
+    ))
+    return result === RECORD_KEY
+  },
+  clear: (keep) => run('readwrite', (store) => {
+    const request = store.get(RECORD_KEY)
+    request.onsuccess = () => {
+      if (request.result && !keep(request.result)) store.delete(RECORD_KEY)
+    }
+    return request
+  }),
 }

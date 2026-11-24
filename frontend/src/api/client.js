@@ -2,7 +2,7 @@
 // The base URL can be overridden at build time via VITE_API_URL.
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
 
-const TOKEN_KEY = 'loadpace.token'
+export const TOKEN_KEY = 'loadpace.token'
 
 class ApiError extends Error {
   constructor(message, status, { network = false } = {}) {

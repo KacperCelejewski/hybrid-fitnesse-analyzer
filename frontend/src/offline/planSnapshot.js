@@ -32,28 +32,27 @@ function owner(userId) {
   return String(userId)
 }
 
-export async function saveSnapshot(storage, cryptoApi, userId, plan, now = new Date()) {
+export async function saveSnapshot(storage, cryptoApi, userId, consentId, plan, now = new Date()) {
   const startedAt = epoch
   const key = await cryptoApi.subtle.generateKey({ name: ALGORITHM, length: 256 }, false, ['encrypt', 'decrypt'])
   const iv = cryptoApi.getRandomValues(new Uint8Array(12))
   const payload = { userId: owner(userId), savedAt: now.toISOString(), plan: pickPlanFields(plan) }
   const data = await cryptoApi.subtle.encrypt(
-    { name: ALGORITHM, iv, additionalData: encoder.encode(owner(userId)) },
+    { name: ALGORITHM, iv, additionalData: encoder.encode(JSON.stringify([owner(userId), consentId])) },
     key,
     encoder.encode(JSON.stringify(payload)),
   )
   if (startedAt !== epoch) return false
-  await storage.put({ userId: owner(userId), key, iv, data })
-  return true
+  return storage.put({ userId: owner(userId), consentId, key, iv, data })
 }
 
-// Returns { plan, savedAt } or null when there is no valid copy owned by userId.
-export async function loadSnapshot(storage, cryptoApi, userId) {
+export async function loadSnapshot(storage, cryptoApi, consentId, userId) {
   const record = await storage.get()
-  if (!record || record.userId !== owner(userId)) return null
+  if (!record || !consentId || record.consentId !== consentId
+    || (userId != null && record.userId !== owner(userId))) return null
   try {
     const clear = await cryptoApi.subtle.decrypt(
-      { name: ALGORITHM, iv: record.iv, additionalData: encoder.encode(record.userId) },
+      { name: ALGORITHM, iv: record.iv, additionalData: encoder.encode(JSON.stringify([record.userId, consentId])) },
       record.key,
       record.data,
     )
@@ -65,18 +64,7 @@ export async function loadSnapshot(storage, cryptoApi, userId) {
   }
 }
 
-// Offline only a stored token proves a session; the copy belongs to the last confirmed user.
-export async function loadSnapshotOfLastUser(storage, cryptoApi) {
-  const record = await storage.get()
-  return record ? loadSnapshot(storage, cryptoApi, record.userId) : null
-}
-
 export async function clearSnapshot(storage) {
   epoch += 1
   await storage.clear()
-}
-
-export async function clearSnapshotUnlessOwnedBy(storage, userId) {
-  const record = await storage.get()
-  if (record && record.userId !== owner(userId)) await clearSnapshot(storage)
 }

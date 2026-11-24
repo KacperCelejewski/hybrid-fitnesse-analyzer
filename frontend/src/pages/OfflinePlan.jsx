@@ -3,25 +3,28 @@ import { useAuth } from '../auth/AuthContext'
 import Logo from '../components/Logo'
 import { formatDay } from '../lib/format'
 import { formatSavedAt } from '../offline/formatSavedAt'
-import { loadLastPlanOffline } from '../offline/offlineStore'
+import { clearPlanOffline, loadPlanOffline, usePlanOfflineConsent } from '../offline/offlineStore'
 
 export default function OfflinePlan() {
-  const { retry, logout } = useAuth()
-  const [copy, setCopy] = useState(undefined)
+  const { token, retry, logout } = useAuth()
+  const consent = usePlanOfflineConsent()
+  const [loaded, setLoaded] = useState(null)
+  const [clearError, setClearError] = useState(false)
 
   useEffect(() => {
     let active = true
-    loadLastPlanOffline().then((found) => {
-      if (active) setCopy(found)
+    loadPlanOffline(token, undefined, consent).then((copy) => {
+      if (active) setLoaded({ copy, consent })
     })
     return () => { active = false }
-  }, [])
+  }, [token, consent])
 
   useEffect(() => {
     window.addEventListener('online', retry)
     return () => window.removeEventListener('online', retry)
   }, [retry])
 
+  const copy = !consent ? null : loaded?.consent === consent ? loaded.copy : undefined
   const plan = copy?.plan
   return (
     <div className="page">
@@ -36,7 +39,11 @@ export default function OfflinePlan() {
       <div className="btn-group">
         <button type="button" className="btn-secondary" onClick={retry}>Try again</button>
         <button type="button" className="btn-secondary" onClick={logout}>Log out</button>
+        {consent && <button type="button" className="btn-secondary" onClick={async () => {
+          setClearError(!(await clearPlanOffline(token, consent)))
+        }}>Clear offline copy</button>}
       </div>
+      {clearError && <p className="form-error" role="alert">Could not delete the local copy.</p>}
       {plan && (
         <section className="section weekly-plan" aria-labelledby="offline-plan-heading">
           <h2 id="offline-plan-heading">7-day plan</h2>

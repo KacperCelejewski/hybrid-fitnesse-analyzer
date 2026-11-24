@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { generatePlan, getCurrentPlan, updatePlanDay } from '../api/plans'
 import { getProfile } from '../api/profile'
 import { useAuth } from '../auth/AuthContext'
-import { clearPlanOffline, loadPlanOffline, savePlanOffline } from '../offline/offlineStore'
+import { getStoredToken } from '../api/client'
+import {
+  clearPlanOffline, getPlanOfflineConsent, loadPlanOffline, savePlanOffline, usePlanOfflineConsent,
+} from '../offline/offlineStore'
 import { formatDay } from '../lib/format'
 import { calendarDayInZone } from '../lib/planDates'
 import { formatSavedAt } from '../offline/formatSavedAt'
@@ -11,9 +14,12 @@ import PlanGenerator from './PlanGenerator'
 import PlanProjection from './PlanProjection'
 
 export default function WeeklyPlan({ onOpenProfile }) {
-  const { user } = useAuth()
-  const [plan, setPlan] = useState(null)
-  const [offlineSavedAt, setOfflineSavedAt] = useState(null)
+  const { token, user } = useAuth()
+  const consent = usePlanOfflineConsent()
+  const [onlinePlan, setPlan] = useState(null)
+  const [offlineCopy, setOfflineCopy] = useState(null)
+  const [offlineNotice, setOfflineNotice] = useState(null)
+  const [offlineBusy, setOfflineBusy] = useState(false)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState(null)
@@ -28,22 +34,23 @@ export default function WeeklyPlan({ onOpenProfile }) {
   useEffect(() => {
     let active = true
     async function load() {
-      const [current, preferences] = await Promise.allSettled([getCurrentPlan(), getProfile()])
-      if (!active) return
+      const consent = getPlanOfflineConsent()
+      const [current, preferences] = await Promise.allSettled([getCurrentPlan(token), getProfile()])
+      if (!active || token !== getStoredToken()) return
       if (current.status === 'fulfilled') {
         setPlan(current.value)
-        setOfflineSavedAt(null)
-        if (current.value) savePlanOffline(user.id, current.value)
-        else clearPlanOffline()
+        setOfflineCopy(null)
+        if (consent && current.value) savePlanOffline(token, user.id, current.value, { consent })
+        else if (consent) clearPlanOffline(token, consent)
       } else if (current.reason?.network) {
-        const copy = await loadPlanOffline(user.id)
+        const copy = await loadPlanOffline(token, user.id, consent)
         if (!active) return
-        if (copy) {
-          setPlan(copy.plan)
-          setOfflineSavedAt(copy.savedAt)
-        }
+        setPlan(null)
+        setOfflineCopy(copy && { ...copy, consent })
       } else if (current.reason?.status === 403) {
-        clearPlanOffline()
+        setPlan(null)
+        setOfflineCopy(null)
+        if (consent) clearPlanOffline(token, consent)
       }
       if (preferences.status === 'fulfilled') setProfile(preferences.value)
       const error = current.status === 'rejected' ? current.reason
@@ -53,7 +60,25 @@ export default function WeeklyPlan({ onOpenProfile }) {
     }
     load()
     return () => { active = false }
-  }, [requestId, user.id])
+  }, [requestId, token, user.id])
+
+  const currentCopy = offlineCopy?.consent === consent ? offlineCopy : null
+  const plan = onlinePlan ?? currentCopy?.plan
+  const offlineSavedAt = currentCopy?.savedAt
+
+  async function changeOfflineCopy() {
+    setOfflineBusy(true)
+    const success = consent
+      ? await clearPlanOffline(token, consent)
+      : await savePlanOffline(token, user.id, onlinePlan, { enable: true, consent })
+    setOfflineNotice({
+      hasConsent: success && !consent,
+      text: success
+        ? (consent ? 'Offline copy cleared.' : 'Plan saved for offline viewing.')
+        : (consent ? 'Could not delete the local copy.' : 'Could not save the plan on this device.'),
+    })
+    setOfflineBusy(false)
+  }
 
   function resetAction() {
     setGenerating(false)
@@ -69,13 +94,14 @@ export default function WeeklyPlan({ onOpenProfile }) {
   }
 
   async function save(request, successMessage) {
+    if (offlineSavedAt || token !== getStoredToken()) return
     setBusy(true)
     setActionError(null)
     setMessage(null)
     try {
       const saved = await request()
       setPlan(saved)
-      savePlanOffline(user.id, saved)
+      savePlanOffline(token, user.id, saved, { consent })
       resetAction()
       setMessage(successMessage)
     } catch (error) {
@@ -120,8 +146,16 @@ export default function WeeklyPlan({ onOpenProfile }) {
       )}
       {generating && actionError && <p className="form-error" role="alert">{actionError}</p>}
       {message && <p className="form-success" role="status">{message}</p>}
-      {generating && <PlanGenerator busy={busy} replacePlan={Boolean(plan && !complete)} onCancel={resetAction}
-        onGenerate={(request) => save(() => generatePlan(request), 'Weekly plan saved.')} />}
+      {(consent || (onlinePlan && !failure)) && (
+        <button className="btn-secondary" type="button" disabled={offlineBusy} onClick={changeOfflineCopy}>
+          {consent ? 'Clear offline copy' : 'Save plan on this device'}
+        </button>
+      )}
+      {offlineNotice?.hasConsent === Boolean(consent) && (
+        <p className="section-note" role="status">{offlineNotice.text}</p>
+      )}
+      {generating && !failure && <PlanGenerator busy={busy} replacePlan={Boolean(plan && !complete)} onCancel={resetAction}
+        onGenerate={(request) => save(() => generatePlan(request, token), 'Weekly plan saved.')} />}
       {plan && (
         <>
           <p className="section-note">
@@ -147,9 +181,9 @@ export default function WeeklyPlan({ onOpenProfile }) {
                       onClick={() => editDay(day.date)}>Edit</button>
                   )}
                 </div>
-                {editingDate === day.date && <PlanDayEditor key={day.date} day={day} busy={busy} error={actionError}
+                {editingDate === day.date && !offlineSavedAt && <PlanDayEditor key={day.date} day={day} busy={busy} error={actionError}
                   onCancel={resetAction} onSave={(changes) => save(
-                    () => updatePlanDay(plan.id, day.date, changes), 'Scheduled day updated.',
+                    () => updatePlanDay(plan.id, day.date, changes, token), 'Scheduled day updated.',
                   )} />}
               </li>
             ))}

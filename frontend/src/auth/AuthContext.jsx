@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import { apiRequest, getStoredToken, setUnauthorizedHandler, storeToken } from '../api/client'
-import { clearPlanOffline, clearPlanOfflineUnlessOwnedBy } from '../offline/offlineStore'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { apiRequest, getStoredToken, setUnauthorizedHandler, storeToken, TOKEN_KEY } from '../api/client'
+import { clearPlanOffline, purgeUnconsentedPlan } from '../offline/offlineStore'
 import { clearReminderPrefs, clearReminderPrefsUnlessOwnedBy } from '../lib/reminderStorage'
 
 const AuthContext = createContext(null)
@@ -13,23 +13,47 @@ export function AuthProvider({ children }) {
   const [offline, setOffline] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
-  function endSession() {
+  const endSession = useCallback(() => {
+    if (token !== getStoredToken()) return
+    clearPlanOffline(token)
     storeToken(null)
     setToken(null)
     setUser(null)
+    setLoading(false)
     setOffline(false)
-    clearPlanOffline()
     clearReminderPrefs()
-  }
+  }, [token])
 
   useEffect(() => {
     setUnauthorizedHandler(endSession)
     return () => setUnauthorizedHandler(null)
-  }, [])
+  }, [endSession])
 
-  // On first load with a stored token, resolve the current user. A 401 drops the
-  // session and the offline copy; any other failure keeps the token and goes offline.
-  // When there is no token, loading already starts as false (see useState above).
+  useEffect(() => { purgeUnconsentedPlan() }, [])
+
+  useEffect(() => {
+    function syncSession() {
+      const current = getStoredToken()
+      if (current === token) return
+      setToken(current)
+      setUser(null)
+      setOffline(false)
+      setLoading(Boolean(current))
+    }
+    function onStorage(event) {
+      if (event.key === TOKEN_KEY || event.key === null) syncSession()
+    }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('pageshow', syncSession)
+    document.addEventListener('visibilitychange', syncSession)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('pageshow', syncSession)
+      document.removeEventListener('visibilitychange', syncSession)
+    }
+  }, [token])
+
+  // A stale response from a previous tab's session must not change the current one.
   useEffect(() => {
     if (!token) {
       return
@@ -37,38 +61,38 @@ export function AuthProvider({ children }) {
     let active = true
     apiRequest('/api/auth/me', { token })
       .then((me) => {
-        if (!active) return
+        if (!active || token !== getStoredToken()) return
         setUser(me)
         setOffline(false)
-        clearPlanOfflineUnlessOwnedBy(me.id)
         clearReminderPrefsUnlessOwnedBy(me.id)
       })
       .catch((error) => {
-        if (!active) return
-        if (error.status === 401) {
+        if (!active || token !== getStoredToken()) return
+        if (error.status === 401 || error.status === 403) {
           endSession()
         } else {
           setOffline(true)
         }
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active && token === getStoredToken()) setLoading(false)
       })
     return () => {
       active = false
     }
-  }, [token, attempt])
+  }, [token, attempt, endSession])
 
   async function login(email, password) {
     const res = await apiRequest('/api/auth/login', {
       method: 'POST',
       body: { email, password },
     })
-    await clearPlanOfflineUnlessOwnedBy(res.user.id)
+    clearPlanOffline(getStoredToken())
     clearReminderPrefsUnlessOwnedBy(res.user.id)
     storeToken(res.token)
     setToken(res.token)
     setUser(res.user)
+    setLoading(false)
     setOffline(false)
     return res.user
   }
@@ -78,11 +102,12 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: { email, password, displayName },
     })
-    await clearPlanOfflineUnlessOwnedBy(res.user.id)
+    clearPlanOffline(getStoredToken())
     clearReminderPrefsUnlessOwnedBy(res.user.id)
     storeToken(res.token)
     setToken(res.token)
     setUser(res.user)
+    setLoading(false)
     setOffline(false)
     return res.user
   }

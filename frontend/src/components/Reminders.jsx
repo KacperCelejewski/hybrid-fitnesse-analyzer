@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getCurrentPlan } from '../api/plans'
 import { useAuth } from '../auth/AuthContext'
-import { loadPlanOffline } from '../offline/offlineStore'
+import { getPlanOfflineConsent, loadPlanOffline, usePlanOfflineConsent } from '../offline/offlineStore'
 import { useSessions } from '../sessions/SessionsContext'
 import { loadReminderPrefs, saveReminderPrefs } from '../lib/reminderStorage'
 import {
@@ -12,9 +12,11 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 const TICK_MS = 60 * 1000
 
 export default function Reminders({ onOpenCalendar }) {
-  const { user } = useAuth()
+  const { token, user } = useAuth()
+  const consent = usePlanOfflineConsent()
   const { sessions, loading, error } = useSessions()
   const [plan, setPlan] = useState(null)
+  const [offlineCopy, setOfflineCopy] = useState(null)
   const [prefs, setPrefs] = useState(() => loadReminderPrefs(user.id))
   const [now, setNow] = useState(() => new Date())
   const [showSettings, setShowSettings] = useState(false)
@@ -24,13 +26,24 @@ export default function Reminders({ onOpenCalendar }) {
     async function loadPlan() {
       let next
       try {
-        next = await getCurrentPlan()
+        next = await getCurrentPlan(token)
       } catch (err) {
-        if (err.network) next = (await loadPlanOffline(user.id))?.plan ?? null
+        if (err.network) {
+          const consent = getPlanOfflineConsent()
+          const copy = await loadPlanOffline(token, user.id, consent)
+          if (active) {
+            setPlan(null)
+            setOfflineCopy(copy && { ...copy, consent })
+          }
+          return
+        }
         else if (err.status === 403) next = null
         else return
       }
-      if (active) setPlan(next)
+      if (active) {
+        setPlan(next)
+        setOfflineCopy(null)
+      }
     }
     loadPlan()
     function refresh() {
@@ -49,7 +62,7 @@ export default function Reminders({ onOpenCalendar }) {
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('online', refresh)
     }
-  }, [user.id])
+  }, [token, user.id])
 
   function update(next) {
     setPrefs(next)
@@ -58,7 +71,7 @@ export default function Reminders({ onOpenCalendar }) {
 
   const historyKnown = !error && !(loading && sessions.length === 0)
   const reminders = buildReminders({
-    plan,
+    plan: plan ?? (offlineCopy?.consent === consent ? offlineCopy?.plan : null),
     sessions: historyKnown ? sessions : null,
     settings: prefs.settings,
     now,

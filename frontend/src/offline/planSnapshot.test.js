@@ -1,15 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { webcrypto } from 'node:crypto'
-import {
-  clearSnapshot, clearSnapshotUnlessOwnedBy, loadSnapshot, loadSnapshotOfLastUser, saveSnapshot,
-} from './planSnapshot.js'
+import { clearSnapshot, loadSnapshot, saveSnapshot } from './planSnapshot.js'
+
+const consent = 'synthetic-consent'
 
 function memoryStorage() {
   let record
   return {
     get: async () => record,
-    put: async (value) => { record = value },
+    put: async (value) => {
+      record = value
+      return true
+    },
     clear: async () => { record = undefined },
   }
 }
@@ -29,8 +32,8 @@ const plan = {
 
 test('round trip keeps only whitelisted plan fields', async () => {
   const storage = memoryStorage()
-  await saveSnapshot(storage, webcrypto, 1, plan, new Date('2026-11-19T12:00:00Z'))
-  const loaded = await loadSnapshot(storage, webcrypto, 1)
+  await saveSnapshot(storage, webcrypto, 1, consent, plan, new Date('2026-11-19T12:00:00Z'))
+  const loaded = await loadSnapshot(storage, webcrypto, consent, 1)
   assert.equal(loaded.savedAt, '2026-11-19T12:00:00.000Z')
   assert.equal(loaded.plan.notes, undefined)
   assert.equal(loaded.plan.days[0].session.secret, undefined)
@@ -40,7 +43,7 @@ test('round trip keeps only whitelisted plan fields', async () => {
 
 test('stored record does not contain plaintext and the key is not extractable', async () => {
   const storage = memoryStorage()
-  await saveSnapshot(storage, webcrypto, 1, plan)
+  await saveSnapshot(storage, webcrypto, 1, consent, plan)
   const record = await storage.get()
   assert.equal(record.key.extractable, false)
   assert.ok(!String.fromCharCode(...new Uint8Array(record.data)).includes('Europe/Warsaw'))
@@ -48,42 +51,46 @@ test('stored record does not contain plaintext and the key is not extractable', 
 
 test('another user cannot read the copy', async () => {
   const storage = memoryStorage()
-  await saveSnapshot(storage, webcrypto, 1, plan)
-  assert.equal(await loadSnapshot(storage, webcrypto, 2), null)
+  await saveSnapshot(storage, webcrypto, 1, consent, plan)
+  assert.equal(await loadSnapshot(storage, webcrypto, consent, 2), null)
 })
 
-test('tampered owner or ciphertext fails authentication', async () => {
+test('tampered owner, consent or ciphertext fails authentication', async () => {
   const storage = memoryStorage()
-  await saveSnapshot(storage, webcrypto, 1, plan)
+  await saveSnapshot(storage, webcrypto, 1, consent, plan)
   const record = await storage.get()
   await storage.put({ ...record, userId: '2' })
-  assert.equal(await loadSnapshot(storage, webcrypto, 2), null)
+  assert.equal(await loadSnapshot(storage, webcrypto, consent, 2), null)
+  await storage.put({ ...record, consentId: 'different-consent' })
+  assert.equal(await loadSnapshot(storage, webcrypto, 'different-consent'), null)
   const bytes = new Uint8Array(record.data)
   bytes[0] ^= 1
   await storage.put({ ...record, data: bytes.buffer })
-  assert.equal(await loadSnapshot(storage, webcrypto, 1), null)
+  assert.equal(await loadSnapshot(storage, webcrypto, consent, 1), null)
 })
 
 test('clear removes the copy', async () => {
   const storage = memoryStorage()
-  await saveSnapshot(storage, webcrypto, 1, plan)
-  assert.ok(await loadSnapshotOfLastUser(storage, webcrypto))
+  await saveSnapshot(storage, webcrypto, 1, consent, plan)
+  assert.ok(await loadSnapshot(storage, webcrypto, consent))
   await clearSnapshot(storage)
-  assert.equal(await loadSnapshotOfLastUser(storage, webcrypto), null)
+  assert.equal(await loadSnapshot(storage, webcrypto, consent), null)
 })
 
-test('clearUnlessOwnedBy keeps own copy and removes foreign copy', async () => {
+test('offline read requires matching consent even without a confirmed user id', async () => {
   const storage = memoryStorage()
-  await saveSnapshot(storage, webcrypto, 1, plan)
-  await clearSnapshotUnlessOwnedBy(storage, 1)
-  assert.ok(await loadSnapshot(storage, webcrypto, 1))
-  await clearSnapshotUnlessOwnedBy(storage, 2)
-  assert.equal(await storage.get(), undefined)
+  await saveSnapshot(storage, webcrypto, 1, consent, plan)
+  assert.ok(await loadSnapshot(storage, webcrypto, consent))
+  assert.equal(await loadSnapshot(storage, webcrypto, 'different-consent'), null)
+  assert.equal(await loadSnapshot(storage, webcrypto, null), null)
+  const record = await storage.get()
+  delete record.consentId
+  assert.equal(await loadSnapshot(storage, webcrypto, consent), null)
 })
 
 test('a save in flight during clear is discarded', async () => {
   const storage = memoryStorage()
-  const pending = saveSnapshot(storage, webcrypto, 1, plan)
+  const pending = saveSnapshot(storage, webcrypto, 1, consent, plan)
   await clearSnapshot(storage)
   assert.equal(await pending, false)
   assert.equal(await storage.get(), undefined)

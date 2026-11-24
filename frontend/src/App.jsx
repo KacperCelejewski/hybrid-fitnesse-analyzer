@@ -68,12 +68,12 @@ function AppShell() {
 }
 
 function AuthGate() {
-  const { isAuthenticated, loading, offline } = useAuth()
+  const { token, isAuthenticated, loading, offline } = useAuth()
   if (loading) {
     return <div className="auth-loading" role="status">Loading…</div>
   }
-  if (isAuthenticated && offline) return <OfflinePlan />
-  return isAuthenticated ? <AppShell /> : <AuthPage />
+  if (isAuthenticated && offline) return <OfflinePlan key={token} />
+  return isAuthenticated ? <AppShell key={token} /> : <AuthPage />
 }
 
 export default function App() {
