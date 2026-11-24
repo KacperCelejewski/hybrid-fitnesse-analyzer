@@ -1,0 +1,60 @@
+name: loadpace-demo
+
+services:
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      POSTGRES_USER: ${LOADPACE_DEMO_DB_USERNAME:-loadpace}
+      POSTGRES_PASSWORD: ${LOADPACE_DEMO_DB_PASSWORD:?Set LOADPACE_DEMO_DB_PASSWORD for the demo database}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+
+  analytics:
+    build: ../analytics-engine
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build: ../backend-core
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/loadpace
+      DB_USERNAME: ${LOADPACE_DEMO_DB_USERNAME:-loadpace}
+      DB_PASSWORD: ${LOADPACE_DEMO_DB_PASSWORD:?Set LOADPACE_DEMO_DB_PASSWORD for the demo database}
+      SERVER_PORT: "8080"
+      LOADPACE_ANALYTICS_URL: http://analytics:8000
+      LOADPACE_JWT_SECRET: ${LOADPACE_DEMO_JWT_SECRET:?Set LOADPACE_DEMO_JWT_SECRET to a base64-encoded demo JWT key}
+      LOADPACE_JWT_EXPIRATION_MS: ${LOADPACE_DEMO_JWT_EXPIRATION_MS:-86400000}
+      LOADPACE_CORS_ORIGINS: ${LOADPACE_DEMO_CORS_ORIGINS:-http://localhost:${LOADPACE_DEMO_PORT:-8088}}
+      LOADPACE_GARMIN_ENABLED: ${LOADPACE_DEMO_GARMIN_ENABLED:-false}
+      LOADPACE_GARMIN_API_KEY: ${LOADPACE_DEMO_GARMIN_API_KEY:-}
+      LOADPACE_GARMIN_OWNER_USER_ID: ${LOADPACE_DEMO_GARMIN_OWNER_USER_ID:-}
+      LOADPACE_GARMIN_ZONE: ${LOADPACE_DEMO_GARMIN_ZONE:-Europe/Warsaw}
+      LOADPACE_GARMIN_POLL_INTERVAL: ${LOADPACE_DEMO_GARMIN_POLL_INTERVAL:-PT15M}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 4s
+      start_period: 45s
+      retries: 5
+
+  frontend:
+    build: ../frontend
+    ports:
+      - "127.0.0.1:${LOADPACE_DEMO_PORT:-8088}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/index.html"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

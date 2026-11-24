@@ -1,6 +1,6 @@
 // Thin fetch wrapper around the LoadPace backend API.
 // The base URL can be overridden at build time via VITE_API_URL.
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080'
 
 export const TOKEN_KEY = 'loadpace.token'
 
