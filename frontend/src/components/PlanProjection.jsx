@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getPlanProjection } from '../api/plans'
 import { formatDay } from '../lib/format'
 import { calendarDayInZone, shiftCalendarDay } from '../lib/planDates'
+import { getRecoverySuggestion } from '../lib/recoverySuggestion'
 
 const SERIES = [
   { key: 'ctl', label: 'Long-term load (CTL)', color: 'var(--cycle)' },
@@ -90,7 +91,7 @@ function ProjectionTable({ points, today }) {
   )
 }
 
-export default function PlanProjection({ plan }) {
+export default function PlanProjection({ plan, onEditDay }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
   useEffect(() => {
@@ -110,6 +111,7 @@ export default function PlanProjection({ plan }) {
   const tomorrow = today && shiftCalendarDay(today, 1)
   const tomorrowPoint = projection?.points.find((point) => point.date === tomorrow)
   const todayPoint = projection?.points.find((point) => point.date === today)
+  const recovery = getRecoverySuggestion(projection, today)
   return (
     <section className="plan-projection" aria-label="Load projection">
       <h3>Load projection</h3>
@@ -136,7 +138,18 @@ export default function PlanProjection({ plan }) {
             <p className="hint">Some workouts are missing RPE. The projection uses the recorded portion of their daily load.</p>
           )}
           {tomorrowPoint?.quality === 'PLANNED_REST' && <p className="state-note">Recovery day in your plan.</p>}
-          {!projection.planOnly && !projection.warnings.includes('MISSING_RPE')
+          {recovery ? (
+            <div className="state-note">
+              <p role="status">
+                <strong>Indicative recovery suggestion for {formatDay(recovery.date)}.</strong>{' '}
+                Forecast morning TSB is {recovery.tsb.toFixed(1)}. Consider shortening the session,
+                lowering its target RPE, or taking a rest day.
+              </p>
+              {onEditDay && <button className="btn-secondary" type="button" onClick={() => onEditDay(recovery.date)}>
+                Review planned session
+              </button>}
+            </div>
+          ) : !projection.planOnly && !projection.warnings.includes('MISSING_RPE')
             && tomorrowPoint?.quality === 'PLANNED_SESSION' && tomorrowPoint.atl > todayPoint?.atl && (
             <p className="state-note">Tomorrow’s session raises the projected short-term load. Edit its duration to compare a shorter session.</p>
           )}

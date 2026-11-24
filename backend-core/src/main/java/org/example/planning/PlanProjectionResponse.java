@@ -15,6 +15,7 @@ public record PlanProjectionResponse(
         Instant generatedAt,
         String modelVersion,
         boolean planOnly,
+        boolean recoveryHistoryMature,
         List<String> warnings,
         List<Point> points
 ) {

@@ -26,6 +26,8 @@ public class PlanProjectionService {
 
     private static final int HISTORY_DAYS = 84;
     private static final int DISPLAY_HISTORY_DAYS = 14;
+    private static final int RECOVERY_HISTORY_BLOCK_DAYS = 14;
+    private static final int MIN_LOGGED_DAYS_PER_BLOCK = 4;
 
     private final UserRepository users;
     private final TrainingPlanRepository plans;
@@ -61,6 +63,7 @@ public class PlanProjectionService {
         if (days.stream().anyMatch(day -> day.quality() == ProjectionQuality.MISSING_RPE)) {
             warnings.add("MISSING_RPE");
         }
+        boolean recoveryHistoryMature = hasMatureRecoveryHistory(days);
         for (LocalDate date = today.plusDays(1); !date.isAfter(planEnd); date = date.plusDays(1)) {
             days.add(forecastDay(plan, date));
         }
@@ -78,7 +81,21 @@ public class PlanProjectionService {
                     null, null, null, result.nextTsb(), null));
         }
         return new PlanProjectionResponse(plan.getId(), plan.getUpdatedAt(), plan.getTimeZone(), now,
-                "banister-srpe-v1", history.isEmpty(), warnings, visible);
+                "banister-srpe-v1", history.isEmpty(), recoveryHistoryMature, warnings, visible);
+    }
+
+    private static boolean hasMatureRecoveryHistory(List<ProjectionDay> history) {
+        // Require coverage throughout the model window. Unlogged days may be rest days.
+        for (int end = history.size(); end > 0; end -= RECOVERY_HISTORY_BLOCK_DAYS) {
+            int start = Math.max(0, end - RECOVERY_HISTORY_BLOCK_DAYS);
+            long loggedDays = history.subList(start, end).stream()
+                    .filter(day -> day.quality() == ProjectionQuality.KNOWN)
+                    .count();
+            if (loggedDays < MIN_LOGGED_DAYS_PER_BLOCK) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static ProjectionDay actualDay(LocalDate date, List<TrainingSession> sessions) {

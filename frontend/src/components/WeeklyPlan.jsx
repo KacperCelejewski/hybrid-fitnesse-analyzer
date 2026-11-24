@@ -62,6 +62,12 @@ export default function WeeklyPlan({ onOpenProfile }) {
     headingRef.current?.focus()
   }
 
+  function editDay(date) {
+    if (!plan || date <= calendarDayInZone(plan.timeZone)) return
+    setMessage(null)
+    setEditingDate(date)
+  }
+
   async function save(request, successMessage) {
     setBusy(true)
     setActionError(null)
@@ -138,10 +144,7 @@ export default function WeeklyPlan({ onOpenProfile }) {
                   </div>
                   {day.session && !offlineSavedAt && day.date > today && !generating && !editingDate && (
                     <button type="button" className="btn-secondary" aria-label={`Edit plan for ${formatDay(day.date)}`}
-                      onClick={() => {
-                        setMessage(null)
-                        setEditingDate(day.date)
-                      }}>Edit</button>
+                      onClick={() => editDay(day.date)}>Edit</button>
                   )}
                 </div>
                 {editingDate === day.date && <PlanDayEditor key={day.date} day={day} busy={busy} error={actionError}
@@ -151,7 +154,8 @@ export default function WeeklyPlan({ onOpenProfile }) {
               </li>
             ))}
           </ul>
-          {!offlineSavedAt && <PlanProjection key={`${plan.id}:${plan.updatedAt}`} plan={plan} />}
+          {!offlineSavedAt && <PlanProjection key={`${plan.id}:${plan.updatedAt}`} plan={plan}
+            onEditDay={!generating && !editingDate ? editDay : null} />}
         </>
       )}
     </section>

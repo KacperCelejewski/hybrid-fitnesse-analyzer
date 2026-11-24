@@ -212,6 +212,51 @@ class TrainingPlanControllerTest {
     }
 
     @Test
+    void recoveryHistoryNeedsCompleteLogsThroughoutTheProjectionWindow() throws Exception {
+        String owner = register("projection-recovery@loadpace.dev");
+        savePreferences(owner, "RUN_FOCUS", "BEGINNER");
+        LocalDate tomorrow = tomorrow();
+        LocalDate today = tomorrow.minusDays(1);
+        long id = generate(owner, tomorrow, List.of(tomorrow, tomorrow.plusDays(2))).path("id").asLong();
+        when(analytics.estimate(eq(SportType.RUN), eq(60), eq(5), eq(null), any()))
+                .thenReturn(new LoadMetrics(300.0, 100.0));
+        when(analytics.project(anyList())).thenAnswer(call -> {
+            List<ProjectionDay> days = call.getArgument(0);
+            return new ProjectionResult(Collections.nCopies(days.size(), new FitnessPoint(31, 28, 3)), -7);
+        });
+
+        getProjection(owner, id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.recoveryHistoryMature").value(false));
+
+        List<Integer> loggedOffsets = List.of(0, 3, 6, 9);
+        for (int offset : loggedOffsets) {
+            logRun(owner, today.minusDays(offset), 60, 5);
+        }
+        getProjection(owner, id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.recoveryHistoryMature").value(false));
+
+        logRun(owner, today.minusDays(70), 60, 5);
+        getProjection(owner, id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.recoveryHistoryMature").value(false));
+
+        for (int blockStart : List.of(14, 28, 42, 70)) {
+            for (int offset : loggedOffsets) {
+                if (blockStart + offset != 70) {
+                    logRun(owner, today.minusDays(blockStart + offset), 60, 5);
+                }
+            }
+        }
+        getProjection(owner, id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.recoveryHistoryMature").value(false));
+
+        for (int offset : loggedOffsets) {
+            logRun(owner, today.minusDays(56 + offset), 60, 5);
+        }
+        getProjection(owner, id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.recoveryHistoryMature").value(true));
+    }
+
+    @Test
     void analyticsUnavailableDoesNotPreventReadingThePlan() throws Exception {
         String owner = register("projection-offline@loadpace.dev");
         savePreferences(owner, "BALANCED", "BEGINNER");
