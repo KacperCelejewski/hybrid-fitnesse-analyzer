@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf install -y docker git
+systemctl enable --now docker
+
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64 \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+git clone --depth 1 --branch "${app_ref}" "${repo_url}" /opt/loadpace
+
+cat > /opt/loadpace/compose.aws.yml <<'COMPOSE'
+${compose}
+COMPOSE
+
+secret() {
+  aws ssm get-parameter --region "${region}" --name "$1" --with-decryption \
+    --query Parameter.Value --output text
+}
+
+umask 077
+cat > /opt/loadpace/.env <<ENV
+DB_HOST=${db_host}
+DB_USERNAME=${db_username}
+DB_PASSWORD=$(secret /loadpace/db-password)
+JWT_SECRET=$(secret /loadpace/jwt-secret)
+PUBLIC_HOST=${public_host}
+ENV
+
+cd /opt/loadpace
+docker compose -f compose.aws.yml --env-file .env up -d --build

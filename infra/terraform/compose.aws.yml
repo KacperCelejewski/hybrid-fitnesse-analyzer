@@ -1,0 +1,35 @@
+name: loadpace
+
+services:
+  analytics:
+    build: /opt/loadpace/analytics-engine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build: /opt/loadpace/backend-core
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      DB_URL: jdbc:postgresql://${DB_HOST}:5432/loadpace?sslmode=require
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      SERVER_PORT: "8080"
+      LOADPACE_ANALYTICS_URL: http://analytics:8000
+      LOADPACE_JWT_SECRET: ${JWT_SECRET}
+      LOADPACE_CORS_ORIGINS: https://${PUBLIC_HOST}
+      LOADPACE_GARMIN_ENABLED: "false"
+    depends_on:
+      analytics:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 4s
+      start_period: 60s
+      retries: 5

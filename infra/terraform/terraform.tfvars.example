@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (ignored by Git) and fill in the secrets.
+# Letters and digits only: RDS rejects / @ " and spaces, and Compose treats $ as a variable.
+db_password = "change-me-to-a-long-random-password"
+# Generate with: openssl rand -base64 32
+jwt_secret = "change-me"
+
+# instance_type = "t3.small"
+# app_ref       = "main"
