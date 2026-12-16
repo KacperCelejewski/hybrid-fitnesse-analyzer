@@ -1,5 +1,5 @@
 resource "aws_s3_bucket" "frontend" {
-  bucket = "multiload-cloud-app-static-v1-143544032231-eu-central-1-an"
+  bucket_prefix = "loadpace-frontend-"
 }
 
 
